@@ -204,6 +204,18 @@ func TestLotRoutes(t *testing.T) {
 	runResourceCases(t, childCases("/api/lots", "company_id", 150))
 }
 
+func TestContactRoutes(t *testing.T) {
+	const p = "/api/contacts"
+	requireAuth(t, p)
+	runResourceCases(t, append(commonCases(p),
+		resourceCase{"create missing name", http.MethodPost, p, `{"company_id":1,"contact_type_id":1}`, 422, "name"},
+		resourceCase{"create missing company", http.MethodPost, p, `{"name":"a","contact_type_id":1}`, 422, "company_id"},
+		resourceCase{"create missing type", http.MethodPost, p, `{"name":"a","company_id":1}`, 422, "contact_type_id"},
+		resourceCase{"create bad email", http.MethodPost, p, `{"name":"a","company_id":1,"contact_type_id":1,"email":"x"}`, 422, "email"},
+		resourceCase{"bad is_helpfull filter", http.MethodGet, p + "?is_helpfull=x", "", 422, "is_helpfull"},
+	))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {
