@@ -84,6 +84,17 @@ func TestTeamRoutes(t *testing.T) {
 	))
 }
 
+func TestLevelRoutes(t *testing.T) {
+	requireAuth(t, "/api/levels")
+	runResourceCases(t, append(commonCases("/api/levels"),
+		resourceCase{"create missing team", http.MethodPost, "/api/levels", `{"name":"L1"}`, 422, "team_id"},
+		resourceCase{"create missing name", http.MethodPost, "/api/levels", `{"team_id":1}`, 422, "name"},
+		resourceCase{"create bad team id", http.MethodPost, "/api/levels", `{"name":"L1","team_id":0}`, 422, "team_id"},
+		resourceCase{"create non-numeric team", http.MethodPost, "/api/levels", `{"name":"L1","team_id":"x"}`, 400, ""},
+		resourceCase{"bad team filter", http.MethodGet, "/api/levels?team_id=x", "", 422, "team_id"},
+	))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {

@@ -50,6 +50,7 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 
 	// Master tables
 	resource(mux, auth, "/api/teams", controllers.NewTeamController(pool, q))
+	resource(mux, auth, "/api/levels", controllers.NewLevelController(pool, q))
 
 	return mux
 }
