@@ -95,6 +95,26 @@ func TestLevelRoutes(t *testing.T) {
 	))
 }
 
+func TestUserRoutes(t *testing.T) {
+	const valid = `"first_name":"test","email":"test@user.com","password":"test@1234"`
+	requireAuth(t, "/api/users")
+	runResourceCases(t, append(commonCases("/api/users"),
+		resourceCase{"create missing first_name", http.MethodPost, "/api/users", `{"email":"a@b.com","password":"test@1234"}`, 422, "first_name"},
+		resourceCase{"create missing email", http.MethodPost, "/api/users", `{"first_name":"a","password":"test@1234"}`, 422, "email"},
+		resourceCase{"create missing password", http.MethodPost, "/api/users", `{"first_name":"a","email":"a@b.com"}`, 422, "password"},
+		resourceCase{"create short password", http.MethodPost, "/api/users", `{"first_name":"a","email":"a@b.com","password":"x"}`, 422, "password"},
+		resourceCase{"create bad gender", http.MethodPost, "/api/users", `{` + valid + `,"gender":"x"}`, 422, "gender"},
+		resourceCase{"create bad dob format", http.MethodPost, "/api/users", `{` + valid + `,"date_of_birth":"1999-08-30"}`, 422, "date_of_birth"},
+		resourceCase{"create future dob", http.MethodPost, "/api/users", `{` + valid + `,"date_of_birth":"30-08-2999"}`, 422, "date_of_birth"},
+		resourceCase{"create bad mobile", http.MethodPost, "/api/users", `{` + valid + `,"mobile":12345}`, 422, "mobile"},
+		resourceCase{"create bad team", http.MethodPost, "/api/users", `{` + valid + `,"team_id":-1}`, 422, "team_id"},
+		resourceCase{"update bad email", http.MethodPut, "/api/users/2", `{"email":"nope"}`, 422, "email"},
+		resourceCase{"delete self", http.MethodDelete, "/api/users/1", "", 422, ""},
+		resourceCase{"deactivate self", http.MethodPatch, "/api/users/1", `{"is_active":false}`, 422, "is_active"},
+		resourceCase{"bad level filter", http.MethodGet, "/api/users?level_id=abc", "", 422, "level_id"},
+	))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {

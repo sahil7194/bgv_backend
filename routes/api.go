@@ -48,6 +48,8 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	// Protected routes
 	mux.Handle("GET /api/auth/me", auth(http.HandlerFunc(authController.Me)))
 
+	resource(mux, auth, "/api/users", controllers.NewUserController(pool, q))
+
 	// Master tables
 	resource(mux, auth, "/api/teams", controllers.NewTeamController(pool, q))
 	resource(mux, auth, "/api/levels", controllers.NewLevelController(pool, q))
