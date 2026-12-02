@@ -115,6 +115,20 @@ func TestUserRoutes(t *testing.T) {
 	))
 }
 
+// masterCases covers name-only master tables.
+func masterCases(prefix string, maxLen int) []resourceCase {
+	return append(commonCases(prefix),
+		resourceCase{"create missing name", http.MethodPost, prefix, `{"is_active":true}`, 422, "name"},
+		resourceCase{"create long name", http.MethodPost, prefix, `{"name":"` + longString(maxLen+1) + `"}`, 422, "name"},
+		resourceCase{"update long name", http.MethodPut, prefix + "/1", `{"name":"` + longString(maxLen+1) + `"}`, 422, "name"},
+	)
+}
+
+func TestCountryRoutes(t *testing.T) {
+	requireAuth(t, "/api/countries")
+	runResourceCases(t, masterCases("/api/countries", 150))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {
