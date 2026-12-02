@@ -57,6 +57,7 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	// Geography
 	resource(mux, auth, "/api/countries", controllers.NewCountryController(pool, q))
 	resource(mux, auth, "/api/states", controllers.NewStateController(pool, q))
+	resource(mux, auth, "/api/districts", controllers.NewDistrictController(pool, q))
 
 	return mux
 }

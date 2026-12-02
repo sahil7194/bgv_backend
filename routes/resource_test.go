@@ -145,6 +145,11 @@ func TestStateRoutes(t *testing.T) {
 	runResourceCases(t, childCases("/api/states", "country_id", 150))
 }
 
+func TestDistrictRoutes(t *testing.T) {
+	requireAuth(t, "/api/districts")
+	runResourceCases(t, childCases("/api/districts", "state_id", 150))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {
