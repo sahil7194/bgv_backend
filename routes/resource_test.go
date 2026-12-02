@@ -129,6 +129,22 @@ func TestCountryRoutes(t *testing.T) {
 	runResourceCases(t, masterCases("/api/countries", 150))
 }
 
+// childCases covers parent-scoped master tables.
+func childCases(prefix, parentKey string, maxLen int) []resourceCase {
+	return append(commonCases(prefix),
+		resourceCase{"create missing parent", http.MethodPost, prefix, `{"name":"x"}`, 422, parentKey},
+		resourceCase{"create missing name", http.MethodPost, prefix, `{"` + parentKey + `":1}`, 422, "name"},
+		resourceCase{"create bad parent", http.MethodPost, prefix, `{"name":"x","` + parentKey + `":0}`, 422, parentKey},
+		resourceCase{"create long name", http.MethodPost, prefix, `{"name":"` + longString(maxLen+1) + `","` + parentKey + `":1}`, 422, "name"},
+		resourceCase{"bad parent filter", http.MethodGet, prefix + "?" + parentKey + "=x", "", 422, parentKey},
+	)
+}
+
+func TestStateRoutes(t *testing.T) {
+	requireAuth(t, "/api/states")
+	runResourceCases(t, childCases("/api/states", "country_id", 150))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {
