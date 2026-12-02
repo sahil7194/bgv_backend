@@ -1,0 +1,541 @@
+# BGV API — curl reference
+
+Every route except login, forgot-password and reset-password needs `Authorization: Bearer <token>`.
+
+All responses use one envelope:
+
+```json
+{ "success": true, "message": "…", "data": {…}, "meta": {…}, "errors": {…} }
+```
+
+- `meta` (`page`, `per_page`, `total`, `last_page`) is only on list endpoints.
+- `errors` (field → message) is only on 422/409 responses.
+- Status codes: `200` ok, `201` created, `400` bad JSON or id, `401` no/invalid token,
+  `403` inactive account, `404` not found, `409` duplicate or record still in use, `422` validation.
+
+Conventions for every resource:
+
+| Action | Method & path | Notes |
+|---|---|---|
+| List | `GET /api/<resource>` | `page` (default 1), `per_page` (1–100, default 20), plus filters below |
+| Create | `POST /api/<resource>` | full body |
+| Show | `GET /api/<resource>/{id}` | |
+| Update | `PUT` or `PATCH /api/<resource>/{id}` | partial: omitted fields keep their value |
+| Delete | `DELETE /api/<resource>/{id}` | permanent; `409` if other records use it |
+
+## Setup
+
+```bash
+BASE=http://localhost:8080
+```
+
+## Auth
+
+### Login
+
+```bash
+curl -s -X POST $BASE/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"test@user.com","password":"test@123"}'
+```
+
+Save the token for the other calls (needs `jq`):
+
+```bash
+TOKEN=$(curl -s -X POST $BASE/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"test@user.com","password":"test@123"}' | jq -r '.data.access_token')
+```
+
+### Current user
+
+```bash
+curl -s $BASE/api/auth/me -H "Authorization: Bearer $TOKEN"
+```
+
+### Forgot password
+
+```bash
+curl -s -X POST $BASE/api/auth/forgot-password \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"test@user.com"}'
+```
+
+### Reset password
+
+```bash
+curl -s -X POST $BASE/api/auth/reset-password \
+  -H 'Content-Type: application/json' \
+  -d '{"token":"<token from the reset email>","password":"test@1234","confirm_password":"test@1234"}'
+```
+
+## Teams
+
+Filters: `search`, `is_active`.
+
+```bash
+curl -s "$BASE/api/teams?search=test&is_active=true" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/teams \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test team","is_active":true}'
+```
+
+```bash
+curl -s $BASE/api/teams/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/teams/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test team updated","is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/teams/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Levels
+
+Filters: `search`, `team_id`, `is_active`.
+
+```bash
+curl -s "$BASE/api/levels?team_id=1&is_active=true" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/levels \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test level","team_id":1,"is_active":true}'
+```
+
+```bash
+curl -s $BASE/api/levels/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/levels/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test level updated","team_id":1,"is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/levels/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Users
+
+Filters: `search` (name, email, mobile), `team_id`, `level_id`, `is_active`.
+
+```bash
+curl -s "$BASE/api/users?search=test&team_id=1&level_id=1&is_active=true&page=1&per_page=20" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/users \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"first_name":"test","last_name":"test","gender":"male","date_of_birth":"30-08-1999","email":"new.user@user.com","mobile":1234567890,"password":"test@1234","is_active":true,"team_id":1,"level_id":1}'
+```
+
+```bash
+curl -s $BASE/api/users/2 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/users/2 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"first_name":"test","last_name":"user","mobile":"9876543210","team_id":1,"level_id":1,"is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/users/2 -H "Authorization: Bearer $TOKEN"
+```
+
+`password` is optional on update and only changes when sent. You can't delete or deactivate your own account.
+
+## Address types
+
+Filters: `search`, `is_active`.
+
+```bash
+curl -s "$BASE/api/address-types?is_active=true" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/address-types \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test address_type","is_active":true}'
+```
+
+```bash
+curl -s $BASE/api/address-types/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/address-types/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"registered","is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/address-types/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Countries
+
+Filters: `search`, `is_active`.
+
+```bash
+curl -s "$BASE/api/countries?search=ind" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/countries \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test country","is_active":true}'
+```
+
+```bash
+curl -s $BASE/api/countries/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/countries/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"India","is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/countries/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Contact types
+
+Filters: `search`, `is_active`.
+
+```bash
+curl -s "$BASE/api/contact-types?is_active=true" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/contact-types \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test contact type","is_active":true}'
+```
+
+```bash
+curl -s $BASE/api/contact-types/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/contact-types/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"HR","is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/contact-types/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## States
+
+Filters: `search`, `country_id`, `is_active`.
+
+```bash
+curl -s "$BASE/api/states?country_id=1" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/states \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test state","country_id":1,"is_active":true}'
+```
+
+```bash
+curl -s $BASE/api/states/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/states/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"Maharashtra","country_id":1,"is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/states/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Districts
+
+Filters: `search`, `state_id`, `is_active`.
+
+```bash
+curl -s "$BASE/api/districts?state_id=1" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/districts \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test district","state_id":1,"is_active":true}'
+```
+
+```bash
+curl -s $BASE/api/districts/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/districts/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"Pune","state_id":1,"is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/districts/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Talukas
+
+Filters: `search`, `district_id`, `is_active`.
+
+```bash
+curl -s "$BASE/api/talukas?district_id=1" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/talukas \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test taluka","district_id":1,"is_active":true}'
+```
+
+```bash
+curl -s $BASE/api/talukas/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/talukas/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"Haveli","district_id":1,"is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/talukas/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Verification statuses
+
+Filters: `search` (title), `type`, `is_active`.
+
+```bash
+curl -s "$BASE/api/verification-statuses?type=test%20type&is_active=true" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/verification-statuses \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"title":"test title","description":"test description","type":"test type","show_on_report":"test verification title","is_active":true}'
+```
+
+```bash
+curl -s $BASE/api/verification-statuses/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/verification-statuses/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"title":"Clear","description":"All checks passed","type":"final","show_on_report":"Clear","is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/verification-statuses/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Addresses
+
+Filters: `search` (line one/two, pin code), `address_type_id`, `country_id`, `state_id`, `district_id`, `taluka_id`, `is_active`.
+
+```bash
+curl -s "$BASE/api/addresses?country_id=1&state_id=1&district_id=1&taluka_id=1" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/addresses \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"address_type_id":"1","line_one":"bcjd cekn","line_two":"bcjd cekn","pin_code":"411001","is_active":true,"country_id":1,"state_id":1,"district_id":1,"taluka_id":1}'
+```
+
+```bash
+curl -s $BASE/api/addresses/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/addresses/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"address_type_id":1,"line_one":"new line one","pin_code":"411002","country_id":1,"state_id":1,"district_id":1,"taluka_id":1}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/addresses/1 -H "Authorization: Bearer $TOKEN"
+```
+
+The state must belong to the country, the district to the state, and the taluka to the district.
+
+## Companies
+
+Filters: `search` (name, official name, website), `is_active`. The list returns companies without addresses; show, create and update return both addresses.
+
+```bash
+curl -s "$BASE/api/companies?search=test&is_active=true" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/companies \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"tst","official_name":"offical company name","website":"www.test.com","is_active":true,"registered_address":{"address_type_id":"1","line_one":"bcjd cekn","line_two":"bcjd cekn","pin_code":"411001","is_active":true,"country_id":1,"state_id":1,"district_id":1,"taluka_id":1},"corporate_address":{"address_type_id":"1","line_one":"bcjd cekn","line_two":"bcjd cekn","pin_code":"411001","is_active":true,"country_id":1,"state_id":1,"district_id":1,"taluka_id":1}}'
+```
+
+```bash
+curl -s $BASE/api/companies/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/companies/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"tst updated","website":"www.test.in","registered_address":{"line_one":"new registered line"}}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/companies/1 -H "Authorization: Bearer $TOKEN"
+```
+
+`offical_name` (the contract's spelling) is also accepted. On update, a nested address edits the existing one, or is created if the company has none. Delete also removes the company's addresses.
+
+## Lots
+
+Filters: `search`, `company_id`, `is_active`.
+
+```bash
+curl -s "$BASE/api/lots?company_id=1" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/lots \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"lots","is_active":true,"company_id":1}'
+```
+
+```bash
+curl -s $BASE/api/lots/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/lots/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"lot A","company_id":1,"is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/lots/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Contacts
+
+Filters: `search` (name, email), `company_id`, `contact_type_id`, `is_helpfull`, `is_active`.
+
+```bash
+curl -s "$BASE/api/contacts?company_id=1&contact_type_id=1&is_helpfull=true" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/contacts \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test name","email":"test@user.com","company_id":1,"contact_type_id":1,"is_helpfull":true,"is_active":true}'
+```
+
+```bash
+curl -s $BASE/api/contacts/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/contacts/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"test name","email":"hr@company.com","company_id":1,"contact_type_id":1,"is_helpfull":false,"is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/contacts/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Employees
+
+Filters: `search` (name, email, mobile), `company_id`, `lot_id`, `is_active`.
+
+```bash
+curl -s "$BASE/api/employees?company_id=1&lot_id=1&is_active=true" -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/employees \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"first_name":"test","last_name":"test","gender":"male","date_of_birth":"30-08-1999","email":"employee@user.com","mobile":1234567890,"password":"test@1234","is_active":true,"company_id":1,"lot_id":1}'
+```
+
+```bash
+curl -s $BASE/api/employees/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/employees/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"first_name":"test","last_name":"employee","mobile":"9876543210","company_id":1,"lot_id":1,"is_active":true}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/employees/1 -H "Authorization: Bearer $TOKEN"
+```
+
+The lot must belong to the employee's company. `password` is optional on update.
+
+## Verifications
+
+Six resources share the same body, filters and responses:
+
+| Verification | Path |
+|---|---|
+| Identity | `/api/identity-verifications` |
+| Education | `/api/education-verifications` |
+| Address | `/api/address-verifications` |
+| PCC | `/api/pcc-verifications` |
+| Employment | `/api/employment-verifications` |
+| Reference | `/api/reference-verifications` |
+
+Filters: `employee_id`, `verification_status_id`, `is_initiated`. `initiated_at` uses `YYYY-MM-DDTHH:MM:SS`. `clinet_review` (the contract's spelling) is also accepted.
+
+The examples use identity; replace `identity` with `education`, `address`, `pcc`, `employment` or `reference` for the others.
+
+```bash
+curl -s "$BASE/api/identity-verifications?employee_id=1&verification_status_id=1&is_initiated=true" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST $BASE/api/identity-verifications \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"verification_status_id":1,"employee_id":1,"client_review":"vnsjbnkjcvkbwk","initiated_at":"2026-11-02T09:17:24"}'
+```
+
+```bash
+curl -s $BASE/api/identity-verifications/1 -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X PUT $BASE/api/identity-verifications/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"verification_status_id":1,"client_review":"verified"}'
+```
+
+```bash
+curl -s -X DELETE $BASE/api/identity-verifications/1 -H "Authorization: Bearer $TOKEN"
+```
