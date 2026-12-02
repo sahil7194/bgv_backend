@@ -146,3 +146,25 @@ func (r *VerificationStatusRequest) Validate(partial bool) Errors {
 	str(errs, "show_on_report", r.ShowOnReport, false, 255)
 	return errs
 }
+
+// VerificationRequest is the create/update body for every *-verifications resource.
+type VerificationRequest struct {
+	VerificationStatusID *ID     `json:"verification_status_id"`
+	EmployeeID           *ID     `json:"employee_id"`
+	ClientReview         *string `json:"client_review"`
+	// ClinetReview accepts the contract's spelling ("clinet_review") as an alias.
+	ClinetReview *string `json:"clinet_review"`
+	InitiatedAt  *string `json:"initiated_at"`
+}
+
+func (r *VerificationRequest) Validate(partial bool) Errors {
+	errs := Errors{}
+	if r.ClientReview == nil {
+		r.ClientReview = r.ClinetReview
+	}
+	id(errs, "verification_status_id", r.VerificationStatusID, !partial)
+	id(errs, "employee_id", r.EmployeeID, !partial)
+	str(errs, "client_review", r.ClientReview, false, 10000)
+	dateTime(errs, "initiated_at", r.InitiatedAt, false)
+	return errs
+}

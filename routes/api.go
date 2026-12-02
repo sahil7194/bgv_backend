@@ -73,6 +73,12 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 
 	// Background verification
 	resource(mux, auth, "/api/employees", controllers.NewEmployeeController(pool, q))
+	resource(mux, auth, "/api/identity-verifications", controllers.NewIdentityVerificationController(pool, q))
+	resource(mux, auth, "/api/education-verifications", controllers.NewEducationVerificationController(pool, q))
+	resource(mux, auth, "/api/address-verifications", controllers.NewAddressVerificationController(pool, q))
+	resource(mux, auth, "/api/pcc-verifications", controllers.NewPccVerificationController(pool, q))
+	resource(mux, auth, "/api/employment-verifications", controllers.NewEmploymentVerificationController(pool, q))
+	resource(mux, auth, "/api/reference-verifications", controllers.NewReferenceVerificationController(pool, q))
 
 	return mux
 }

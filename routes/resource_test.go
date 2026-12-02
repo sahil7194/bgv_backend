@@ -230,6 +230,22 @@ func TestEmployeeRoutes(t *testing.T) {
 	))
 }
 
+func TestVerificationRoutes(t *testing.T) {
+	for _, kind := range []string{"identity", "education", "address", "pcc", "employment", "reference"} {
+		p := "/api/" + kind + "-verifications"
+		t.Run(kind, func(t *testing.T) {
+			requireAuth(t, p)
+			runResourceCases(t, append(commonCases(p)[:2], // id checks; verifications have no is_active
+				resourceCase{"create missing status", http.MethodPost, p, `{"employee_id":1}`, 422, "verification_status_id"},
+				resourceCase{"create missing employee", http.MethodPost, p, `{"verification_status_id":1}`, 422, "employee_id"},
+				resourceCase{"create bad initiated_at", http.MethodPost, p, `{"verification_status_id":1,"employee_id":1,"initiated_at":"02-11-2026"}`, 422, "initiated_at"},
+				resourceCase{"update bad employee", http.MethodPatch, p + "/1", `{"employee_id":0}`, 422, "employee_id"},
+				resourceCase{"bad is_initiated filter", http.MethodGet, p + "?is_initiated=x", "", 422, "is_initiated"},
+			))
+		})
+	}
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {
