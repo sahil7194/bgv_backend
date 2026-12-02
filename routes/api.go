@@ -67,6 +67,7 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 
 	// Clients
 	resource(mux, auth, "/api/addresses", controllers.NewAddressController(pool, q))
+	resource(mux, auth, "/api/companies", controllers.NewCompanyController(pool, q))
 
 	return mux
 }

@@ -187,6 +187,18 @@ func TestAddressRoutes(t *testing.T) {
 	))
 }
 
+func TestCompanyRoutes(t *testing.T) {
+	const p = "/api/companies"
+	requireAuth(t, p)
+	runResourceCases(t, append(commonCases(p),
+		resourceCase{"create missing name", http.MethodPost, p, `{"website":"www.test.com"}`, 422, "name"},
+		resourceCase{"create long official name alias", http.MethodPost, p, `{"name":"a","offical_name":"` + longString(256) + `"}`, 422, "official_name"},
+		resourceCase{"create incomplete registered address", http.MethodPost, p, `{"name":"a","registered_address":{"line_one":"x"}}`, 422, "registered_address.address_type_id"},
+		resourceCase{"create bad corporate pin", http.MethodPost, p, `{"name":"a","corporate_address":{"address_type_id":"1","line_one":"x","pin_code":"ab"}}`, 422, "corporate_address.pin_code"},
+		resourceCase{"update bad nested id", http.MethodPut, p + "/1", `{"registered_address":{"state_id":0}}`, 422, "registered_address.state_id"},
+	))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {
