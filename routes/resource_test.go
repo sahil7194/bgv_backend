@@ -160,6 +160,11 @@ func TestAddressTypeRoutes(t *testing.T) {
 	runResourceCases(t, masterCases("/api/address-types", 100))
 }
 
+func TestContactTypeRoutes(t *testing.T) {
+	requireAuth(t, "/api/contact-types")
+	runResourceCases(t, masterCases("/api/contact-types", 100))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {
