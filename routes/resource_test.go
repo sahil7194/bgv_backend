@@ -1,0 +1,93 @@
+package routes
+
+import (
+	"net/http"
+	"testing"
+)
+
+// resourceCase is a request that must be rejected before touching the database.
+type resourceCase struct {
+	name, method, path, body string
+	status                   int
+	errField                 string
+}
+
+func bearer(t *testing.T) string {
+	t.Helper()
+	_, jwt := newTestServer()
+	tok, err := jwt.Generate(1, "test@user.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "Bearer " + tok
+}
+
+func runResourceCases(t *testing.T, cases []resourceCase) {
+	t.Helper()
+	h, _ := newTestServer()
+	authz := bearer(t)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec, resp := do(h, tc.method, tc.path, tc.body, authz)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d (%s)", rec.Code, tc.status, rec.Body.String())
+			}
+			if resp.Success {
+				t.Fatal("expected success=false")
+			}
+			if tc.errField != "" && resp.Errors[tc.errField] == "" {
+				t.Fatalf("expected error on %q, got %v", tc.errField, resp.Errors)
+			}
+		})
+	}
+}
+
+// requireAuth checks every CRUD route under prefix rejects anonymous requests.
+func requireAuth(t *testing.T, prefix string) {
+	t.Helper()
+	h, _ := newTestServer()
+	for _, rt := range []struct{ method, path string }{
+		{http.MethodGet, prefix},
+		{http.MethodPost, prefix},
+		{http.MethodGet, prefix + "/1"},
+		{http.MethodPut, prefix + "/1"},
+		{http.MethodPatch, prefix + "/1"},
+		{http.MethodDelete, prefix + "/1"},
+	} {
+		if rec, _ := do(h, rt.method, rt.path, "{}", ""); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s status = %d, want 401", rt.method, rt.path, rec.Code)
+		}
+	}
+}
+
+// commonCases are path/query/body checks shared by every resource.
+func commonCases(prefix string) []resourceCase {
+	return []resourceCase{
+		{"bad id", http.MethodGet, prefix + "/abc", "", 400, ""},
+		{"zero id", http.MethodDelete, prefix + "/0", "", 400, ""},
+		{"bad page", http.MethodGet, prefix + "?page=0", "", 422, "page"},
+		{"per_page too large", http.MethodGet, prefix + "?per_page=500", "", 422, "per_page"},
+		{"bad is_active filter", http.MethodGet, prefix + "?is_active=maybe", "", 422, "is_active"},
+		{"create empty body", http.MethodPost, prefix, "", 400, ""},
+		{"create invalid json", http.MethodPost, prefix, "{", 400, ""},
+	}
+}
+
+func TestTeamRoutes(t *testing.T) {
+	requireAuth(t, "/api/teams")
+	runResourceCases(t, append(commonCases("/api/teams"),
+		resourceCase{"create missing name", http.MethodPost, "/api/teams", `{"is_active":true}`, 422, "name"},
+		resourceCase{"create blank name", http.MethodPost, "/api/teams", `{"name":"   "}`, 422, "name"},
+		resourceCase{"create long name", http.MethodPost, "/api/teams", `{"name":"` + longString(151) + `"}`, 422, "name"},
+		resourceCase{"create bad is_active", http.MethodPost, "/api/teams", `{"name":"a","is_active":"yes"}`, 400, ""},
+		resourceCase{"update long name", http.MethodPut, "/api/teams/1", `{"name":"` + longString(151) + `"}`, 422, "name"},
+	))
+}
+
+func longString(n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = 'a'
+	}
+	return string(b)
+}

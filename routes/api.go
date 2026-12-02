@@ -12,6 +12,25 @@ import (
 	"backend_bgv/utils"
 )
 
+// crudController is implemented by every resource controller.
+type crudController interface {
+	Index(http.ResponseWriter, *http.Request)
+	Store(http.ResponseWriter, *http.Request)
+	Show(http.ResponseWriter, *http.Request)
+	Update(http.ResponseWriter, *http.Request)
+	Destroy(http.ResponseWriter, *http.Request)
+}
+
+// resource registers the standard authenticated CRUD routes under prefix.
+func resource(mux *http.ServeMux, auth func(http.Handler) http.Handler, prefix string, c crudController) {
+	mux.Handle("GET "+prefix, auth(http.HandlerFunc(c.Index)))
+	mux.Handle("POST "+prefix, auth(http.HandlerFunc(c.Store)))
+	mux.Handle("GET "+prefix+"/{id}", auth(http.HandlerFunc(c.Show)))
+	mux.Handle("PUT "+prefix+"/{id}", auth(http.HandlerFunc(c.Update)))
+	mux.Handle("PATCH "+prefix+"/{id}", auth(http.HandlerFunc(c.Update)))
+	mux.Handle("DELETE "+prefix+"/{id}", auth(http.HandlerFunc(c.Destroy)))
+}
+
 func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	q := db.New(pool)
 	jwt := utils.NewJWTManager(cfg.JWTSecret, cfg.Name, cfg.JWTTTL)
@@ -28,6 +47,9 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 
 	// Protected routes
 	mux.Handle("GET /api/auth/me", auth(http.HandlerFunc(authController.Me)))
+
+	// Master tables
+	resource(mux, auth, "/api/teams", controllers.NewTeamController(pool, q))
 
 	return mux
 }
