@@ -155,6 +155,11 @@ func TestTalukaRoutes(t *testing.T) {
 	runResourceCases(t, childCases("/api/talukas", "district_id", 150))
 }
 
+func TestAddressTypeRoutes(t *testing.T) {
+	requireAuth(t, "/api/address-types")
+	runResourceCases(t, masterCases("/api/address-types", 100))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {

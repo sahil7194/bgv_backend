@@ -60,5 +60,8 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	resource(mux, auth, "/api/districts", controllers.NewDistrictController(pool, q))
 	resource(mux, auth, "/api/talukas", controllers.NewTalukaController(pool, q))
 
+	// Lookup types
+	resource(mux, auth, "/api/address-types", controllers.NewAddressTypeController(pool, q))
+
 	return mux
 }
