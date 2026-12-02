@@ -12,6 +12,25 @@ import (
 	"backend_bgv/utils"
 )
 
+// crudController is implemented by every resource controller.
+type crudController interface {
+	Index(http.ResponseWriter, *http.Request)
+	Store(http.ResponseWriter, *http.Request)
+	Show(http.ResponseWriter, *http.Request)
+	Update(http.ResponseWriter, *http.Request)
+	Destroy(http.ResponseWriter, *http.Request)
+}
+
+// resource registers the standard authenticated CRUD routes under prefix.
+func resource(mux *http.ServeMux, auth func(http.Handler) http.Handler, prefix string, c crudController) {
+	mux.Handle("GET "+prefix, auth(http.HandlerFunc(c.Index)))
+	mux.Handle("POST "+prefix, auth(http.HandlerFunc(c.Store)))
+	mux.Handle("GET "+prefix+"/{id}", auth(http.HandlerFunc(c.Show)))
+	mux.Handle("PUT "+prefix+"/{id}", auth(http.HandlerFunc(c.Update)))
+	mux.Handle("PATCH "+prefix+"/{id}", auth(http.HandlerFunc(c.Update)))
+	mux.Handle("DELETE "+prefix+"/{id}", auth(http.HandlerFunc(c.Destroy)))
+}
+
 func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	q := db.New(pool)
 	jwt := utils.NewJWTManager(cfg.JWTSecret, cfg.Name, cfg.JWTTTL)
@@ -28,6 +47,38 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 
 	// Protected routes
 	mux.Handle("GET /api/auth/me", auth(http.HandlerFunc(authController.Me)))
+
+	resource(mux, auth, "/api/users", controllers.NewUserController(pool, q))
+
+	// Master tables
+	resource(mux, auth, "/api/teams", controllers.NewTeamController(pool, q))
+	resource(mux, auth, "/api/levels", controllers.NewLevelController(pool, q))
+
+	// Geography
+	resource(mux, auth, "/api/countries", controllers.NewCountryController(pool, q))
+	resource(mux, auth, "/api/states", controllers.NewStateController(pool, q))
+	resource(mux, auth, "/api/districts", controllers.NewDistrictController(pool, q))
+	resource(mux, auth, "/api/talukas", controllers.NewTalukaController(pool, q))
+
+	// Lookup types
+	resource(mux, auth, "/api/address-types", controllers.NewAddressTypeController(pool, q))
+	resource(mux, auth, "/api/contact-types", controllers.NewContactTypeController(pool, q))
+	resource(mux, auth, "/api/verification-statuses", controllers.NewVerificationStatusController(pool, q))
+
+	// Clients
+	resource(mux, auth, "/api/addresses", controllers.NewAddressController(pool, q))
+	resource(mux, auth, "/api/companies", controllers.NewCompanyController(pool, q))
+	resource(mux, auth, "/api/lots", controllers.NewLotController(pool, q))
+	resource(mux, auth, "/api/contacts", controllers.NewContactController(pool, q))
+
+	// Background verification
+	resource(mux, auth, "/api/employees", controllers.NewEmployeeController(pool, q))
+	resource(mux, auth, "/api/identity-verifications", controllers.NewIdentityVerificationController(pool, q))
+	resource(mux, auth, "/api/education-verifications", controllers.NewEducationVerificationController(pool, q))
+	resource(mux, auth, "/api/address-verifications", controllers.NewAddressVerificationController(pool, q))
+	resource(mux, auth, "/api/pcc-verifications", controllers.NewPccVerificationController(pool, q))
+	resource(mux, auth, "/api/employment-verifications", controllers.NewEmploymentVerificationController(pool, q))
+	resource(mux, auth, "/api/reference-verifications", controllers.NewReferenceVerificationController(pool, q))
 
 	return mux
 }

@@ -1,0 +1,26 @@
+package resources
+
+import db "backend_bgv/db/sqlc"
+
+// VerificationResource is shared by all six verification types.
+type VerificationResource struct {
+	ID                 int32   `json:"id"`
+	VerificationStatus *IDName `json:"verification_status"`
+	Employee           *IDName `json:"employee"`
+	ClientReview       *string `json:"client_review"`
+	InitiatedAt        *string `json:"initiated_at"`
+	CreatedAt          string  `json:"created_at"`
+	UpdatedAt          string  `json:"updated_at"`
+}
+
+// NewVerificationResource fills the scalar fields; relations are set by the caller.
+// All verification tables share IdentityVerification's layout and convert to it.
+func NewVerificationResource(v db.IdentityVerification) VerificationResource {
+	return VerificationResource{
+		ID:           v.ID,
+		ClientReview: Text(v.ClientReview),
+		InitiatedAt:  NullableTimestamp(v.InitiatedAt),
+		CreatedAt:    Timestamp(v.CreatedAt),
+		UpdatedAt:    Timestamp(v.UpdatedAt),
+	}
+}

@@ -255,8 +255,3 @@ func (c *AuthController) loadUser(ctx context.Context, id int32) (resources.User
 
 	return resources.NewUserResource(u, team, level), nil
 }
-
-func serverError(w http.ResponseWriter, op string, err error) {
-	log.Printf("%s: %v", op, err)
-	utils.Error(w, http.StatusInternalServerError, "something went wrong")
-}
