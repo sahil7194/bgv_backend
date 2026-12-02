@@ -199,6 +199,11 @@ func TestCompanyRoutes(t *testing.T) {
 	))
 }
 
+func TestLotRoutes(t *testing.T) {
+	requireAuth(t, "/api/lots")
+	runResourceCases(t, childCases("/api/lots", "company_id", 150))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {
