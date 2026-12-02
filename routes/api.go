@@ -65,5 +65,8 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	resource(mux, auth, "/api/contact-types", controllers.NewContactTypeController(pool, q))
 	resource(mux, auth, "/api/verification-statuses", controllers.NewVerificationStatusController(pool, q))
 
+	// Clients
+	resource(mux, auth, "/api/addresses", controllers.NewAddressController(pool, q))
+
 	return mux
 }

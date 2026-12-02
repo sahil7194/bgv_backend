@@ -211,8 +211,18 @@ func serverError(w http.ResponseWriter, op string, err error) {
 	utils.Error(w, http.StatusInternalServerError, "something went wrong")
 }
 
+// fieldErrors lets code inside a transaction abort with a 422 validation response.
+type fieldErrors map[string]string
+
+func (e fieldErrors) Error() string { return "validation failed" }
+
 // writeDBError maps database errors from reads/creates/updates to HTTP responses.
 func writeDBError(w http.ResponseWriter, op string, err error) {
+	var fe fieldErrors
+	if errors.As(err, &fe) {
+		utils.ValidationError(w, fe)
+		return
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		utils.Error(w, http.StatusNotFound, "record not found")
 		return

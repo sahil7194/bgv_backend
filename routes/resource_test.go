@@ -175,6 +175,18 @@ func TestVerificationStatusRoutes(t *testing.T) {
 	))
 }
 
+func TestAddressRoutes(t *testing.T) {
+	const p = "/api/addresses"
+	requireAuth(t, p)
+	runResourceCases(t, append(commonCases(p),
+		resourceCase{"create missing type", http.MethodPost, p, `{"line_one":"a"}`, 422, "address_type_id"},
+		resourceCase{"create missing line_one", http.MethodPost, p, `{"address_type_id":"1"}`, 422, "line_one"},
+		resourceCase{"create bad pin", http.MethodPost, p, `{"address_type_id":1,"line_one":"a","pin_code":"12ab"}`, 422, "pin_code"},
+		resourceCase{"create bad state", http.MethodPost, p, `{"address_type_id":1,"line_one":"a","state_id":-2}`, 422, "state_id"},
+		resourceCase{"bad taluka filter", http.MethodGet, p + "?taluka_id=x", "", 422, "taluka_id"},
+	))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {
