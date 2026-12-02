@@ -165,6 +165,16 @@ func TestContactTypeRoutes(t *testing.T) {
 	runResourceCases(t, masterCases("/api/contact-types", 100))
 }
 
+func TestVerificationStatusRoutes(t *testing.T) {
+	const p = "/api/verification-statuses"
+	requireAuth(t, p)
+	runResourceCases(t, append(commonCases(p),
+		resourceCase{"create missing title", http.MethodPost, p, `{"type":"x"}`, 422, "title"},
+		resourceCase{"create long type", http.MethodPost, p, `{"title":"x","type":"` + longString(101) + `"}`, 422, "type"},
+		resourceCase{"update long show_on_report", http.MethodPut, p + "/1", `{"show_on_report":"` + longString(256) + `"}`, 422, "show_on_report"},
+	))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {

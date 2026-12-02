@@ -128,3 +128,21 @@ func (r *NameRequest) Validate(partial bool, maxLen int) Errors {
 	str(errs, "name", r.Name, !partial, maxLen)
 	return errs
 }
+
+// VerificationStatusRequest is the create/update body for /api/verification-statuses.
+type VerificationStatusRequest struct {
+	Title        *string `json:"title"`
+	Description  *string `json:"description"`
+	Type         *string `json:"type"`
+	ShowOnReport *string `json:"show_on_report"`
+	IsActive     *bool   `json:"is_active"`
+}
+
+func (r *VerificationStatusRequest) Validate(partial bool) Errors {
+	errs := Errors{}
+	str(errs, "title", r.Title, !partial, 150)
+	str(errs, "description", r.Description, false, 5000)
+	str(errs, "type", r.Type, false, 100)
+	str(errs, "show_on_report", r.ShowOnReport, false, 255)
+	return errs
+}

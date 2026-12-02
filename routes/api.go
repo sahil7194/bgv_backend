@@ -63,6 +63,7 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	// Lookup types
 	resource(mux, auth, "/api/address-types", controllers.NewAddressTypeController(pool, q))
 	resource(mux, auth, "/api/contact-types", controllers.NewContactTypeController(pool, q))
+	resource(mux, auth, "/api/verification-statuses", controllers.NewVerificationStatusController(pool, q))
 
 	return mux
 }
