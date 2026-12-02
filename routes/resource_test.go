@@ -216,6 +216,20 @@ func TestContactRoutes(t *testing.T) {
 	))
 }
 
+func TestEmployeeRoutes(t *testing.T) {
+	const p = "/api/employees"
+	const valid = `"first_name":"test","email":"emp@user.com","password":"test@1234"`
+	requireAuth(t, p)
+	runResourceCases(t, append(commonCases(p),
+		resourceCase{"create missing company", http.MethodPost, p, `{` + valid + `}`, 422, "company_id"},
+		resourceCase{"create missing password", http.MethodPost, p, `{"first_name":"a","email":"a@b.com","company_id":1}`, 422, "password"},
+		resourceCase{"create bad lot", http.MethodPost, p, `{` + valid + `,"company_id":1,"lot_id":0}`, 422, "lot_id"},
+		resourceCase{"create bad dob", http.MethodPost, p, `{` + valid + `,"company_id":1,"date_of_birth":"31-02-1999"}`, 422, "date_of_birth"},
+		resourceCase{"update short password", http.MethodPatch, p + "/1", `{"password":"x"}`, 422, "password"},
+		resourceCase{"bad lot filter", http.MethodGet, p + "?lot_id=0", "", 422, "lot_id"},
+	))
+}
+
 func longString(n int) string {
 	b := make([]byte, n)
 	for i := range b {

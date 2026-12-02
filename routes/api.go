@@ -71,5 +71,8 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	resource(mux, auth, "/api/lots", controllers.NewLotController(pool, q))
 	resource(mux, auth, "/api/contacts", controllers.NewContactController(pool, q))
 
+	// Background verification
+	resource(mux, auth, "/api/employees", controllers.NewEmployeeController(pool, q))
+
 	return mux
 }

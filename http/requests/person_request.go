@@ -117,3 +117,18 @@ func (r *UserRequest) Validate(partial bool) Errors {
 	id(errs, "level_id", r.LevelID, false)
 	return errs
 }
+
+// EmployeeRequest is the create/update body for /api/employees.
+type EmployeeRequest struct {
+	PersonFields
+	CompanyID *ID `json:"company_id"`
+	LotID     *ID `json:"lot_id"`
+}
+
+func (r *EmployeeRequest) Validate(partial bool) Errors {
+	errs := Errors{}
+	r.validate(errs, partial)
+	id(errs, "company_id", r.CompanyID, !partial)
+	id(errs, "lot_id", r.LotID, false)
+	return errs
+}
