@@ -58,6 +58,7 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	resource(mux, auth, "/api/countries", controllers.NewCountryController(pool, q))
 	resource(mux, auth, "/api/states", controllers.NewStateController(pool, q))
 	resource(mux, auth, "/api/districts", controllers.NewDistrictController(pool, q))
+	resource(mux, auth, "/api/talukas", controllers.NewTalukaController(pool, q))
 
 	return mux
 }
