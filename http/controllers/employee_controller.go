@@ -62,7 +62,7 @@ func checkLotCompany(ctx context.Context, q *db.Queries, e db.GetEmployeeByIDRow
 	return nil
 }
 
-// Index GET /api/employees?search=&company_id=&lot_id=&is_active=&page=&per_page=
+// Index GET /api/employees?search=&company_id=&lot_id=&is_active=&trashed=&page=&per_page=
 func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
 	p := db.ListEmployeesParams{
@@ -70,6 +70,7 @@ func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 		CompanyID: lq.Int4("company_id"),
 		LotID:     lq.Int4("lot_id"),
 		IsActive:  lq.Bool("is_active"),
+		Trashed:   lq.Trashed(),
 		Limit:     lq.Limit(),
 		Offset:    lq.Offset(),
 	}
@@ -81,7 +82,7 @@ func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "list employees", err)
 		return
 	}
-	total, err := c.q.CountEmployees(r.Context(), db.CountEmployeesParams{Search: p.Search, CompanyID: p.CompanyID, LotID: p.LotID, IsActive: p.IsActive})
+	total, err := c.q.CountEmployees(r.Context(), db.CountEmployeesParams{Search: p.Search, CompanyID: p.CompanyID, LotID: p.LotID, IsActive: p.IsActive, Trashed: p.Trashed})
 	if err != nil {
 		serverError(w, "count employees", err)
 		return
@@ -231,10 +232,31 @@ func (c *EmployeeController) Destroy(w http.ResponseWriter, r *http.Request) {
 	utils.Success(w, http.StatusOK, "employee deleted successfully", nil)
 }
 
+// Restore POST /api/employees/{id}/restore
+func (c *EmployeeController) Restore(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok || !c.restoreRow(w, r, "employee", id, (*db.Queries).RestoreEmployee, liveCheck(c.q.GetEmployeeByID)) {
+		return
+	}
+	row, err := c.q.GetEmployeeByID(r.Context(), id)
+	if err != nil {
+		writeDBError(w, "restore employee", err)
+		return
+	}
+	c.respond(w, r, http.StatusOK, "employee restored successfully", row)
+}
+
+// ForceDelete DELETE /api/employees/{id}/force
+func (c *EmployeeController) ForceDelete(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		c.forceDeleteRow(w, r, "employee", id, (*db.Queries).ForceDeleteEmployee, liveCheck(c.q.GetEmployeeByID))
+	}
+}
+
 // employeeName is a lookup used for nested {id, name} relations.
 func employeeName(q *db.Queries) func(context.Context, int32) (string, error) {
 	return func(ctx context.Context, id int32) (string, error) {
-		e, err := q.GetEmployeeByID(ctx, id)
+		e, err := q.GetEmployeeByIDWithTrashed(ctx, id)
 		name := e.FirstName
 		if e.LastName.Valid {
 			name = strings.TrimSpace(name + " " + e.LastName.String)

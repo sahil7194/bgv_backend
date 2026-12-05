@@ -21,6 +21,7 @@ type Address struct {
 	IsActive      bool             `json:"is_active"`
 	CreatedAt     pgtype.Timestamp `json:"created_at"`
 	UpdatedAt     pgtype.Timestamp `json:"updated_at"`
+	DeletedAt     pgtype.Timestamp `json:"deleted_at"`
 }
 
 type AddressType struct {
@@ -29,6 +30,7 @@ type AddressType struct {
 	IsActive  bool             `json:"is_active"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	DeletedAt pgtype.Timestamp `json:"deleted_at"`
 }
 
 type AddressVerification struct {
@@ -39,6 +41,7 @@ type AddressVerification struct {
 	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
 	CreatedAt            pgtype.Timestamp `json:"created_at"`
 	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
+	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
 }
 
 type Company struct {
@@ -51,6 +54,7 @@ type Company struct {
 	IsActive            bool             `json:"is_active"`
 	CreatedAt           pgtype.Timestamp `json:"created_at"`
 	UpdatedAt           pgtype.Timestamp `json:"updated_at"`
+	DeletedAt           pgtype.Timestamp `json:"deleted_at"`
 }
 
 type Contact struct {
@@ -63,6 +67,7 @@ type Contact struct {
 	IsActive      bool             `json:"is_active"`
 	CreatedAt     pgtype.Timestamp `json:"created_at"`
 	UpdatedAt     pgtype.Timestamp `json:"updated_at"`
+	DeletedAt     pgtype.Timestamp `json:"deleted_at"`
 }
 
 type ContactType struct {
@@ -71,6 +76,7 @@ type ContactType struct {
 	IsActive  bool             `json:"is_active"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	DeletedAt pgtype.Timestamp `json:"deleted_at"`
 }
 
 type Country struct {
@@ -79,6 +85,7 @@ type Country struct {
 	IsActive  bool             `json:"is_active"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	DeletedAt pgtype.Timestamp `json:"deleted_at"`
 }
 
 type District struct {
@@ -88,6 +95,7 @@ type District struct {
 	IsActive  bool             `json:"is_active"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	DeletedAt pgtype.Timestamp `json:"deleted_at"`
 }
 
 type EducationVerification struct {
@@ -98,6 +106,7 @@ type EducationVerification struct {
 	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
 	CreatedAt            pgtype.Timestamp `json:"created_at"`
 	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
+	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
 }
 
 type Employee struct {
@@ -114,6 +123,7 @@ type Employee struct {
 	IsActive    bool             `json:"is_active"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 type EmploymentVerification struct {
@@ -124,6 +134,7 @@ type EmploymentVerification struct {
 	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
 	CreatedAt            pgtype.Timestamp `json:"created_at"`
 	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
+	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
 }
 
 type IdentityVerification struct {
@@ -134,6 +145,7 @@ type IdentityVerification struct {
 	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
 	CreatedAt            pgtype.Timestamp `json:"created_at"`
 	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
+	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
 }
 
 type Level struct {
@@ -143,6 +155,7 @@ type Level struct {
 	IsActive  bool             `json:"is_active"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	DeletedAt pgtype.Timestamp `json:"deleted_at"`
 }
 
 type Lot struct {
@@ -152,6 +165,7 @@ type Lot struct {
 	IsActive  bool             `json:"is_active"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	DeletedAt pgtype.Timestamp `json:"deleted_at"`
 }
 
 type PasswordReset struct {
@@ -171,6 +185,7 @@ type PccVerification struct {
 	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
 	CreatedAt            pgtype.Timestamp `json:"created_at"`
 	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
+	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
 }
 
 type ReferenceVerification struct {
@@ -181,6 +196,7 @@ type ReferenceVerification struct {
 	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
 	CreatedAt            pgtype.Timestamp `json:"created_at"`
 	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
+	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
 }
 
 type State struct {
@@ -190,6 +206,7 @@ type State struct {
 	IsActive  bool             `json:"is_active"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	DeletedAt pgtype.Timestamp `json:"deleted_at"`
 }
 
 type Taluka struct {
@@ -199,6 +216,7 @@ type Taluka struct {
 	IsActive   bool             `json:"is_active"`
 	CreatedAt  pgtype.Timestamp `json:"created_at"`
 	UpdatedAt  pgtype.Timestamp `json:"updated_at"`
+	DeletedAt  pgtype.Timestamp `json:"deleted_at"`
 }
 
 type Team struct {
@@ -207,6 +225,7 @@ type Team struct {
 	IsActive  bool             `json:"is_active"`
 	CreatedAt pgtype.Timestamp `json:"created_at"`
 	UpdatedAt pgtype.Timestamp `json:"updated_at"`
+	DeletedAt pgtype.Timestamp `json:"deleted_at"`
 }
 
 type User struct {
@@ -223,6 +242,7 @@ type User struct {
 	LevelID     pgtype.Int4      `json:"level_id"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 type VerificationStatus struct {
@@ -234,4 +254,5 @@ type VerificationStatus struct {
 	IsActive     bool             `json:"is_active"`
 	CreatedAt    pgtype.Timestamp `json:"created_at"`
 	UpdatedAt    pgtype.Timestamp `json:"updated_at"`
+	DeletedAt    pgtype.Timestamp `json:"deleted_at"`
 }

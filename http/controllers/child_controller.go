@@ -21,26 +21,30 @@ type childRow struct {
 	IsActive  bool
 	CreatedAt pgtype.Timestamp
 	UpdatedAt pgtype.Timestamp
+	DeletedAt pgtype.Timestamp
 }
 
 type childFilter struct {
 	Search   pgtype.Text
 	ParentID pgtype.Int4
 	IsActive pgtype.Bool
+	Trashed  pgtype.Text
 	Limit    int32
 	Offset   int32
 }
 
 // childStore adapts one parent-scoped master table to ChildController.
 type childStore struct {
-	create     func(ctx context.Context, q *db.Queries, name string, parentID int32) (childRow, error)
-	get        func(ctx context.Context, q *db.Queries, id int32) (childRow, error)
-	update     func(ctx context.Context, q *db.Queries, id int32, name pgtype.Text, parentID pgtype.Int4) (childRow, error)
-	list       func(ctx context.Context, q *db.Queries, f childFilter) ([]childRow, error)
-	count      func(ctx context.Context, q *db.Queries, f childFilter) (int64, error)
-	setActive  func(ctx context.Context, q *db.Queries, id int32, active bool) error
-	delete     func(ctx context.Context, q *db.Queries, id int32) error
-	parentName func(q *db.Queries) func(context.Context, int32) (string, error)
+	create      func(ctx context.Context, q *db.Queries, name string, parentID int32) (childRow, error)
+	get         func(ctx context.Context, q *db.Queries, id int32) (childRow, error)
+	update      func(ctx context.Context, q *db.Queries, id int32, name pgtype.Text, parentID pgtype.Int4) (childRow, error)
+	list        func(ctx context.Context, q *db.Queries, f childFilter) ([]childRow, error)
+	count       func(ctx context.Context, q *db.Queries, f childFilter) (int64, error)
+	setActive   func(ctx context.Context, q *db.Queries, id int32, active bool) error
+	delete      func(ctx context.Context, q *db.Queries, id int32) error
+	restore     rowsFunc
+	forceDelete rowsFunc
+	parentName  func(q *db.Queries) func(context.Context, int32) (string, error)
 }
 
 // ChildController serves CRUD for levels, states, districts, talukas and lots.
@@ -72,16 +76,18 @@ func (c *ChildController) toResource(ctx context.Context, cache refCache, row ch
 		Parent:    parent,
 		CreatedAt: resources.Timestamp(row.CreatedAt),
 		UpdatedAt: resources.Timestamp(row.UpdatedAt),
+		DeletedAt: resources.NullableTimestamp(row.DeletedAt),
 	}, nil
 }
 
-// Index GET /api/{plural}?search=&{parent}_id=&is_active=&page=&per_page=
+// Index GET /api/{plural}?search=&{parent}_id=&is_active=&trashed=&page=&per_page=
 func (c *ChildController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
 	f := childFilter{
 		Search:   lq.Text("search"),
 		ParentID: lq.Int4(c.parentKey()),
 		IsActive: lq.Bool("is_active"),
+		Trashed:  lq.Trashed(),
 		Limit:    lq.Limit(),
 		Offset:   lq.Offset(),
 	}
@@ -197,6 +203,32 @@ func (c *ChildController) Destroy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	utils.Success(w, http.StatusOK, c.singular+" deleted successfully", nil)
+}
+
+// Restore POST /api/{plural}/{id}/restore
+func (c *ChildController) Restore(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok || !c.restoreRow(w, r, c.singular, id, c.store.restore, c.live) {
+		return
+	}
+	row, err := c.store.get(r.Context(), c.q, id)
+	if err != nil {
+		writeDBError(w, "restore "+c.singular, err)
+		return
+	}
+	c.respond(w, r, http.StatusOK, c.singular+" restored successfully", row)
+}
+
+// ForceDelete DELETE /api/{plural}/{id}/force
+func (c *ChildController) ForceDelete(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		c.forceDeleteRow(w, r, c.singular, id, c.store.forceDelete, c.live)
+	}
+}
+
+func (c *ChildController) live(ctx context.Context, id int32) error {
+	_, err := c.store.get(ctx, c.q, id)
+	return err
 }
 
 func (c *ChildController) respond(w http.ResponseWriter, r *http.Request, status int, msg string, row childRow) {

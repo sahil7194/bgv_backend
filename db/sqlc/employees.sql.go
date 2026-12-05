@@ -14,17 +14,23 @@ import (
 const countEmployees = `-- name: CountEmployees :one
 SELECT COUNT(*)
 FROM employees
-WHERE ($1::text IS NULL
-       OR first_name ILIKE '%' || $1 || '%'
-       OR last_name ILIKE '%' || $1 || '%'
-       OR email ILIKE '%' || $1 || '%'
-       OR mobile ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR company_id = $2)
-  AND ($3::int IS NULL OR lot_id = $3)
-  AND ($4::boolean IS NULL OR is_active = $4)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR first_name ILIKE '%' || $2 || '%'
+       OR last_name ILIKE '%' || $2 || '%'
+       OR email ILIKE '%' || $2 || '%'
+       OR mobile ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR company_id = $3)
+  AND ($4::int IS NULL OR lot_id = $4)
+  AND ($5::boolean IS NULL OR is_active = $5)
 `
 
 type CountEmployeesParams struct {
+	Trashed   pgtype.Text `json:"trashed"`
 	Search    pgtype.Text `json:"search"`
 	CompanyID pgtype.Int4 `json:"company_id"`
 	LotID     pgtype.Int4 `json:"lot_id"`
@@ -34,6 +40,7 @@ type CountEmployeesParams struct {
 // Total rows for the same filters as ListEmployees (for pagination metadata).
 func (q *Queries) CountEmployees(ctx context.Context, arg CountEmployeesParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countEmployees,
+		arg.Trashed,
 		arg.Search,
 		arg.CompanyID,
 		arg.LotID,
@@ -47,7 +54,8 @@ func (q *Queries) CountEmployees(ctx context.Context, arg CountEmployeesParams) 
 const countEmployeesByCompany = `-- name: CountEmployeesByCompany :many
 SELECT p.id AS company_id, p.name AS company_name, COUNT(c.id) AS employees_count
 FROM companies p
-LEFT JOIN employees c ON c.company_id = p.id
+LEFT JOIN employees c ON c.company_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY employees_count DESC, p.name
 `
@@ -81,7 +89,8 @@ func (q *Queries) CountEmployeesByCompany(ctx context.Context) ([]CountEmployees
 const countEmployeesByLot = `-- name: CountEmployeesByLot :many
 SELECT p.id AS lot_id, p.name AS lot_name, COUNT(c.id) AS employees_count
 FROM lots p
-LEFT JOIN employees c ON c.lot_id = p.id
+LEFT JOIN employees c ON c.lot_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY employees_count DESC, p.name
 `
@@ -127,7 +136,7 @@ INSERT INTO employees (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
-RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
+RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateEmployeeParams struct {
@@ -155,6 +164,7 @@ type CreateEmployeeRow struct {
 	IsActive    bool             `json:"is_active"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 // ==========================================
@@ -186,26 +196,43 @@ func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) 
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteEmployee = `-- name: DeleteEmployee :exec
-DELETE FROM employees
-WHERE id = $1
+UPDATE employees
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteEmployee(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteEmployee, id)
 	return err
 }
 
+const forceDeleteEmployee = `-- name: ForceDeleteEmployee :execrows
+DELETE FROM employees
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteEmployee(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteEmployee, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getEmployeeByEmail = `-- name: GetEmployeeByEmail :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       company_id, lot_id, is_active, created_at, updated_at
+       company_id, lot_id, is_active, created_at, updated_at, deleted_at
 FROM employees
-WHERE email = $1
+WHERE email = $1 AND deleted_at IS NULL
 `
 
 type GetEmployeeByEmailRow struct {
@@ -221,6 +248,7 @@ type GetEmployeeByEmailRow struct {
 	IsActive    bool             `json:"is_active"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 func (q *Queries) GetEmployeeByEmail(ctx context.Context, email string) (GetEmployeeByEmailRow, error) {
@@ -239,6 +267,7 @@ func (q *Queries) GetEmployeeByEmail(ctx context.Context, email string) (GetEmpl
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -246,7 +275,7 @@ func (q *Queries) GetEmployeeByEmail(ctx context.Context, email string) (GetEmpl
 const getEmployeeByEmailForAuth = `-- name: GetEmployeeByEmailForAuth :one
 SELECT id, email, password, is_active
 FROM employees
-WHERE email = $1
+WHERE email = $1 AND deleted_at IS NULL
 `
 
 type GetEmployeeByEmailForAuthRow struct {
@@ -269,9 +298,9 @@ func (q *Queries) GetEmployeeByEmailForAuth(ctx context.Context, email string) (
 }
 
 const getEmployeeByID = `-- name: GetEmployeeByID :one
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
 FROM employees
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type GetEmployeeByIDRow struct {
@@ -287,6 +316,7 @@ type GetEmployeeByIDRow struct {
 	IsActive    bool             `json:"is_active"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 func (q *Queries) GetEmployeeByID(ctx context.Context, id int32) (GetEmployeeByIDRow, error) {
@@ -305,6 +335,51 @@ func (q *Queries) GetEmployeeByID(ctx context.Context, id int32) (GetEmployeeByI
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const getEmployeeByIDWithTrashed = `-- name: GetEmployeeByIDWithTrashed :one
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
+FROM employees
+WHERE id = $1
+`
+
+type GetEmployeeByIDWithTrashedRow struct {
+	ID          int32            `json:"id"`
+	FirstName   string           `json:"first_name"`
+	LastName    pgtype.Text      `json:"last_name"`
+	Gender      pgtype.Text      `json:"gender"`
+	DateOfBirth pgtype.Date      `json:"date_of_birth"`
+	Email       string           `json:"email"`
+	Mobile      pgtype.Text      `json:"mobile"`
+	CompanyID   int32            `json:"company_id"`
+	LotID       pgtype.Int4      `json:"lot_id"`
+	IsActive    bool             `json:"is_active"`
+	CreatedAt   pgtype.Timestamp `json:"created_at"`
+	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
+}
+
+// Includes soft-deleted rows: for nested relations and trash actions.
+func (q *Queries) GetEmployeeByIDWithTrashed(ctx context.Context, id int32) (GetEmployeeByIDWithTrashedRow, error) {
+	row := q.db.QueryRow(ctx, getEmployeeByIDWithTrashed, id)
+	var i GetEmployeeByIDWithTrashedRow
+	err := row.Scan(
+		&i.ID,
+		&i.FirstName,
+		&i.LastName,
+		&i.Gender,
+		&i.DateOfBirth,
+		&i.Email,
+		&i.Mobile,
+		&i.CompanyID,
+		&i.LotID,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -318,6 +393,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM employees
+WHERE deleted_at IS NULL
 `
 
 type GetEmployeeStatsRow struct {
@@ -344,21 +420,27 @@ func (q *Queries) GetEmployeeStats(ctx context.Context) (GetEmployeeStatsRow, er
 }
 
 const listEmployees = `-- name: ListEmployees :many
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
 FROM employees
-WHERE ($1::text IS NULL
-       OR first_name ILIKE '%' || $1 || '%'
-       OR last_name ILIKE '%' || $1 || '%'
-       OR email ILIKE '%' || $1 || '%'
-       OR mobile ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR company_id = $2)
-  AND ($3::int IS NULL OR lot_id = $3)
-  AND ($4::boolean IS NULL OR is_active = $4)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR first_name ILIKE '%' || $2 || '%'
+       OR last_name ILIKE '%' || $2 || '%'
+       OR email ILIKE '%' || $2 || '%'
+       OR mobile ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR company_id = $3)
+  AND ($4::int IS NULL OR lot_id = $4)
+  AND ($5::boolean IS NULL OR is_active = $5)
 ORDER BY created_at DESC, id DESC
-LIMIT $6 OFFSET $5
+LIMIT $7 OFFSET $6
 `
 
 type ListEmployeesParams struct {
+	Trashed   pgtype.Text `json:"trashed"`
 	Search    pgtype.Text `json:"search"`
 	CompanyID pgtype.Int4 `json:"company_id"`
 	LotID     pgtype.Int4 `json:"lot_id"`
@@ -380,11 +462,14 @@ type ListEmployeesRow struct {
 	IsActive    bool             `json:"is_active"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([]ListEmployeesRow, error) {
 	rows, err := q.db.Query(ctx, listEmployees,
+		arg.Trashed,
 		arg.Search,
 		arg.CompanyID,
 		arg.LotID,
@@ -412,6 +497,7 @@ func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -423,11 +509,27 @@ func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([
 	return items, nil
 }
 
+const restoreEmployee = `-- name: RestoreEmployee :execrows
+UPDATE employees
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreEmployee(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreEmployee, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setEmployeeActive = `-- name: SetEmployeeActive :exec
 UPDATE employees
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetEmployeeActiveParams struct {
@@ -452,8 +554,8 @@ SET first_name = COALESCE($1, first_name),
     company_id = COALESCE($7, company_id),
     lot_id = COALESCE($8, lot_id),
     updated_at = NOW()
-WHERE id = $9
-RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
+WHERE id = $9 AND deleted_at IS NULL
+RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateEmployeeParams struct {
@@ -481,6 +583,7 @@ type UpdateEmployeeRow struct {
 	IsActive    bool             `json:"is_active"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 // Partial update: NULL params keep the existing value.
@@ -510,6 +613,7 @@ func (q *Queries) UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) 
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -518,7 +622,7 @@ const updateEmployeePassword = `-- name: UpdateEmployeePassword :exec
 UPDATE employees
 SET password = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type UpdateEmployeePasswordParams struct {

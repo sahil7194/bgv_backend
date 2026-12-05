@@ -14,13 +14,19 @@ import (
 const countLevels = `-- name: CountLevels :one
 SELECT COUNT(*)
 FROM levels
-WHERE ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR team_id = $2)
-  AND ($3::boolean IS NULL OR is_active = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR team_id = $3)
+  AND ($4::boolean IS NULL OR is_active = $4)
 `
 
 type CountLevelsParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	TeamID   pgtype.Int4 `json:"team_id"`
 	IsActive pgtype.Bool `json:"is_active"`
@@ -28,7 +34,12 @@ type CountLevelsParams struct {
 
 // Total rows for the same filters as ListLevels (for pagination metadata).
 func (q *Queries) CountLevels(ctx context.Context, arg CountLevelsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countLevels, arg.Search, arg.TeamID, arg.IsActive)
+	row := q.db.QueryRow(ctx, countLevels,
+		arg.Trashed,
+		arg.Search,
+		arg.TeamID,
+		arg.IsActive,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -37,7 +48,8 @@ func (q *Queries) CountLevels(ctx context.Context, arg CountLevelsParams) (int64
 const countLevelsByTeam = `-- name: CountLevelsByTeam :many
 SELECT p.id AS team_id, p.name AS team_name, COUNT(c.id) AS levels_count
 FROM teams p
-LEFT JOIN levels c ON c.team_id = p.id
+LEFT JOIN levels c ON c.team_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY levels_count DESC, p.name
 `
@@ -76,7 +88,7 @@ INSERT INTO levels (
 ) VALUES (
     $1, $2
 )
-RETURNING id, name, team_id, is_active, created_at, updated_at
+RETURNING id, name, team_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateLevelParams struct {
@@ -97,25 +109,42 @@ func (q *Queries) CreateLevel(ctx context.Context, arg CreateLevelParams) (Level
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteLevel = `-- name: DeleteLevel :exec
-DELETE FROM levels
-WHERE id = $1
+UPDATE levels
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteLevel(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteLevel, id)
 	return err
 }
 
+const forceDeleteLevel = `-- name: ForceDeleteLevel :execrows
+DELETE FROM levels
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteLevel(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteLevel, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getLevelByID = `-- name: GetLevelByID :one
-SELECT id, name, team_id, is_active, created_at, updated_at
+SELECT id, name, team_id, is_active, created_at, updated_at, deleted_at
 FROM levels
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetLevelByID(ctx context.Context, id int32) (Level, error) {
@@ -128,6 +157,29 @@ func (q *Queries) GetLevelByID(ctx context.Context, id int32) (Level, error) {
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const getLevelByIDWithTrashed = `-- name: GetLevelByIDWithTrashed :one
+SELECT id, name, team_id, is_active, created_at, updated_at, deleted_at
+FROM levels
+WHERE id = $1
+`
+
+// Includes soft-deleted rows: for nested relations and trash actions.
+func (q *Queries) GetLevelByIDWithTrashed(ctx context.Context, id int32) (Level, error) {
+	row := q.db.QueryRow(ctx, getLevelByIDWithTrashed, id)
+	var i Level
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.TeamID,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -141,6 +193,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM levels
+WHERE deleted_at IS NULL
 `
 
 type GetLevelStatsRow struct {
@@ -167,17 +220,23 @@ func (q *Queries) GetLevelStats(ctx context.Context) (GetLevelStatsRow, error) {
 }
 
 const listLevels = `-- name: ListLevels :many
-SELECT id, name, team_id, is_active, created_at, updated_at
+SELECT id, name, team_id, is_active, created_at, updated_at, deleted_at
 FROM levels
-WHERE ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR team_id = $2)
-  AND ($3::boolean IS NULL OR is_active = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR team_id = $3)
+  AND ($4::boolean IS NULL OR is_active = $4)
 ORDER BY name, id
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListLevelsParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	TeamID   pgtype.Int4 `json:"team_id"`
 	IsActive pgtype.Bool `json:"is_active"`
@@ -186,8 +245,10 @@ type ListLevelsParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListLevels(ctx context.Context, arg ListLevelsParams) ([]Level, error) {
 	rows, err := q.db.Query(ctx, listLevels,
+		arg.Trashed,
 		arg.Search,
 		arg.TeamID,
 		arg.IsActive,
@@ -208,6 +269,7 @@ func (q *Queries) ListLevels(ctx context.Context, arg ListLevelsParams) ([]Level
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -219,11 +281,27 @@ func (q *Queries) ListLevels(ctx context.Context, arg ListLevelsParams) ([]Level
 	return items, nil
 }
 
+const restoreLevel = `-- name: RestoreLevel :execrows
+UPDATE levels
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreLevel(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreLevel, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setLevelActive = `-- name: SetLevelActive :exec
 UPDATE levels
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetLevelActiveParams struct {
@@ -242,8 +320,8 @@ UPDATE levels
 SET name = COALESCE($1, name),
     team_id = COALESCE($2, team_id),
     updated_at = NOW()
-WHERE id = $3
-RETURNING id, name, team_id, is_active, created_at, updated_at
+WHERE id = $3 AND deleted_at IS NULL
+RETURNING id, name, team_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateLevelParams struct {
@@ -263,6 +341,7 @@ func (q *Queries) UpdateLevel(ctx context.Context, arg UpdateLevelParams) (Level
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

@@ -14,12 +14,18 @@ import (
 const countEducationVerifications = `-- name: CountEducationVerifications :one
 SELECT COUNT(*)
 FROM education_verifications
-WHERE ($1::int IS NULL OR employee_id = $1)
-  AND ($2::int IS NULL OR verification_status_id = $2)
-  AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::int IS NULL OR employee_id = $2)
+  AND ($3::int IS NULL OR verification_status_id = $3)
+  AND ($4::boolean IS NULL OR (initiated_at IS NOT NULL) = $4)
 `
 
 type CountEducationVerificationsParams struct {
+	Trashed              pgtype.Text `json:"trashed"`
 	EmployeeID           pgtype.Int4 `json:"employee_id"`
 	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 	IsInitiated          pgtype.Bool `json:"is_initiated"`
@@ -27,7 +33,12 @@ type CountEducationVerificationsParams struct {
 
 // Total rows for the same filters as ListEducationVerifications (for pagination metadata).
 func (q *Queries) CountEducationVerifications(ctx context.Context, arg CountEducationVerificationsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countEducationVerifications, arg.EmployeeID, arg.VerificationStatusID, arg.IsInitiated)
+	row := q.db.QueryRow(ctx, countEducationVerifications,
+		arg.Trashed,
+		arg.EmployeeID,
+		arg.VerificationStatusID,
+		arg.IsInitiated,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -36,7 +47,8 @@ func (q *Queries) CountEducationVerifications(ctx context.Context, arg CountEduc
 const countEducationVerificationsByStatus = `-- name: CountEducationVerificationsByStatus :many
 SELECT p.id AS verification_status_id, p.title AS verification_status_title, COUNT(c.id) AS education_verifications_count
 FROM verification_statuses p
-LEFT JOIN education_verifications c ON c.verification_status_id = p.id
+LEFT JOIN education_verifications c ON c.verification_status_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.title
 ORDER BY education_verifications_count DESC, p.title
 `
@@ -77,7 +89,7 @@ INSERT INTO education_verifications (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 `
 
 type CreateEducationVerificationParams struct {
@@ -106,25 +118,42 @@ func (q *Queries) CreateEducationVerification(ctx context.Context, arg CreateEdu
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteEducationVerification = `-- name: DeleteEducationVerification :exec
-DELETE FROM education_verifications
-WHERE id = $1
+UPDATE education_verifications
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteEducationVerification(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteEducationVerification, id)
 	return err
 }
 
+const forceDeleteEducationVerification = `-- name: ForceDeleteEducationVerification :execrows
+DELETE FROM education_verifications
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteEducationVerification(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteEducationVerification, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getEducationVerificationByID = `-- name: GetEducationVerificationByID :one
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM education_verifications
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetEducationVerificationByID(ctx context.Context, id int32) (EducationVerification, error) {
@@ -138,6 +167,7 @@ func (q *Queries) GetEducationVerificationByID(ctx context.Context, id int32) (E
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -151,6 +181,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM education_verifications
+WHERE deleted_at IS NULL
 `
 
 type GetEducationVerificationStatsRow struct {
@@ -177,9 +208,9 @@ func (q *Queries) GetEducationVerificationStats(ctx context.Context) (GetEducati
 }
 
 const getEducationVerificationsByEmployee = `-- name: GetEducationVerificationsByEmployee :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM education_verifications
-WHERE employee_id = $1
+WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC
 `
 
@@ -200,6 +231,7 @@ func (q *Queries) GetEducationVerificationsByEmployee(ctx context.Context, emplo
 			&i.InitiatedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -212,16 +244,22 @@ func (q *Queries) GetEducationVerificationsByEmployee(ctx context.Context, emplo
 }
 
 const listEducationVerifications = `-- name: ListEducationVerifications :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM education_verifications
-WHERE ($1::int IS NULL OR employee_id = $1)
-  AND ($2::int IS NULL OR verification_status_id = $2)
-  AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::int IS NULL OR employee_id = $2)
+  AND ($3::int IS NULL OR verification_status_id = $3)
+  AND ($4::boolean IS NULL OR (initiated_at IS NOT NULL) = $4)
 ORDER BY created_at DESC, id DESC
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListEducationVerificationsParams struct {
+	Trashed              pgtype.Text `json:"trashed"`
 	EmployeeID           pgtype.Int4 `json:"employee_id"`
 	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 	IsInitiated          pgtype.Bool `json:"is_initiated"`
@@ -230,8 +268,10 @@ type ListEducationVerificationsParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListEducationVerifications(ctx context.Context, arg ListEducationVerificationsParams) ([]EducationVerification, error) {
 	rows, err := q.db.Query(ctx, listEducationVerifications,
+		arg.Trashed,
 		arg.EmployeeID,
 		arg.VerificationStatusID,
 		arg.IsInitiated,
@@ -253,6 +293,7 @@ func (q *Queries) ListEducationVerifications(ctx context.Context, arg ListEducat
 			&i.InitiatedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -264,6 +305,22 @@ func (q *Queries) ListEducationVerifications(ctx context.Context, arg ListEducat
 	return items, nil
 }
 
+const restoreEducationVerification = `-- name: RestoreEducationVerification :execrows
+UPDATE education_verifications
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreEducationVerification(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreEducationVerification, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateEducationVerification = `-- name: UpdateEducationVerification :one
 UPDATE education_verifications
 SET employee_id = COALESCE($1, employee_id),
@@ -271,8 +328,8 @@ SET employee_id = COALESCE($1, employee_id),
     client_review = COALESCE($3, client_review),
     initiated_at = COALESCE($4, initiated_at),
     updated_at = NOW()
-WHERE id = $5
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+WHERE id = $5 AND deleted_at IS NULL
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 `
 
 type UpdateEducationVerificationParams struct {
@@ -301,6 +358,7 @@ func (q *Queries) UpdateEducationVerification(ctx context.Context, arg UpdateEdu
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

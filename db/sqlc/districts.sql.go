@@ -14,13 +14,19 @@ import (
 const countDistricts = `-- name: CountDistricts :one
 SELECT COUNT(*)
 FROM districts
-WHERE ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR state_id = $2)
-  AND ($3::boolean IS NULL OR is_active = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR state_id = $3)
+  AND ($4::boolean IS NULL OR is_active = $4)
 `
 
 type CountDistrictsParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	StateID  pgtype.Int4 `json:"state_id"`
 	IsActive pgtype.Bool `json:"is_active"`
@@ -28,7 +34,12 @@ type CountDistrictsParams struct {
 
 // Total rows for the same filters as ListDistricts (for pagination metadata).
 func (q *Queries) CountDistricts(ctx context.Context, arg CountDistrictsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countDistricts, arg.Search, arg.StateID, arg.IsActive)
+	row := q.db.QueryRow(ctx, countDistricts,
+		arg.Trashed,
+		arg.Search,
+		arg.StateID,
+		arg.IsActive,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -37,7 +48,8 @@ func (q *Queries) CountDistricts(ctx context.Context, arg CountDistrictsParams) 
 const countDistrictsByState = `-- name: CountDistrictsByState :many
 SELECT p.id AS state_id, p.name AS state_name, COUNT(c.id) AS districts_count
 FROM states p
-LEFT JOIN districts c ON c.state_id = p.id
+LEFT JOIN districts c ON c.state_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY districts_count DESC, p.name
 `
@@ -76,7 +88,7 @@ INSERT INTO districts (
 ) VALUES (
     $1, $2
 )
-RETURNING id, name, state_id, is_active, created_at, updated_at
+RETURNING id, name, state_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateDistrictParams struct {
@@ -97,25 +109,42 @@ func (q *Queries) CreateDistrict(ctx context.Context, arg CreateDistrictParams) 
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteDistrict = `-- name: DeleteDistrict :exec
-DELETE FROM districts
-WHERE id = $1
+UPDATE districts
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteDistrict(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteDistrict, id)
 	return err
 }
 
+const forceDeleteDistrict = `-- name: ForceDeleteDistrict :execrows
+DELETE FROM districts
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteDistrict(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteDistrict, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getDistrictByID = `-- name: GetDistrictByID :one
-SELECT id, name, state_id, is_active, created_at, updated_at
+SELECT id, name, state_id, is_active, created_at, updated_at, deleted_at
 FROM districts
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetDistrictByID(ctx context.Context, id int32) (District, error) {
@@ -128,6 +157,29 @@ func (q *Queries) GetDistrictByID(ctx context.Context, id int32) (District, erro
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const getDistrictByIDWithTrashed = `-- name: GetDistrictByIDWithTrashed :one
+SELECT id, name, state_id, is_active, created_at, updated_at, deleted_at
+FROM districts
+WHERE id = $1
+`
+
+// Includes soft-deleted rows: for nested relations and trash actions.
+func (q *Queries) GetDistrictByIDWithTrashed(ctx context.Context, id int32) (District, error) {
+	row := q.db.QueryRow(ctx, getDistrictByIDWithTrashed, id)
+	var i District
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StateID,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -141,6 +193,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM districts
+WHERE deleted_at IS NULL
 `
 
 type GetDistrictStatsRow struct {
@@ -167,17 +220,23 @@ func (q *Queries) GetDistrictStats(ctx context.Context) (GetDistrictStatsRow, er
 }
 
 const listDistricts = `-- name: ListDistricts :many
-SELECT id, name, state_id, is_active, created_at, updated_at
+SELECT id, name, state_id, is_active, created_at, updated_at, deleted_at
 FROM districts
-WHERE ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR state_id = $2)
-  AND ($3::boolean IS NULL OR is_active = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR state_id = $3)
+  AND ($4::boolean IS NULL OR is_active = $4)
 ORDER BY name, id
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListDistrictsParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	StateID  pgtype.Int4 `json:"state_id"`
 	IsActive pgtype.Bool `json:"is_active"`
@@ -186,8 +245,10 @@ type ListDistrictsParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListDistricts(ctx context.Context, arg ListDistrictsParams) ([]District, error) {
 	rows, err := q.db.Query(ctx, listDistricts,
+		arg.Trashed,
 		arg.Search,
 		arg.StateID,
 		arg.IsActive,
@@ -208,6 +269,7 @@ func (q *Queries) ListDistricts(ctx context.Context, arg ListDistrictsParams) ([
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -219,11 +281,27 @@ func (q *Queries) ListDistricts(ctx context.Context, arg ListDistrictsParams) ([
 	return items, nil
 }
 
+const restoreDistrict = `-- name: RestoreDistrict :execrows
+UPDATE districts
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreDistrict(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreDistrict, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setDistrictActive = `-- name: SetDistrictActive :exec
 UPDATE districts
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetDistrictActiveParams struct {
@@ -242,8 +320,8 @@ UPDATE districts
 SET name = COALESCE($1, name),
     state_id = COALESCE($2, state_id),
     updated_at = NOW()
-WHERE id = $3
-RETURNING id, name, state_id, is_active, created_at, updated_at
+WHERE id = $3 AND deleted_at IS NULL
+RETURNING id, name, state_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateDistrictParams struct {
@@ -263,6 +341,7 @@ func (q *Queries) UpdateDistrict(ctx context.Context, arg UpdateDistrictParams) 
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

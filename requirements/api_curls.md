@@ -17,11 +17,13 @@ Conventions for every resource:
 
 | Action | Method & path | Notes |
 |---|---|---|
-| List | `GET /api/<resource>` | `page` (default 1), `per_page` (1–100, default 20), plus filters below |
+| List | `GET /api/<resource>` | `page` (default 1), `per_page` (1–100, default 20), `trashed`, plus filters below |
 | Create | `POST /api/<resource>` | full body |
 | Show | `GET /api/<resource>/{id}` | |
 | Update | `PUT` or `PATCH /api/<resource>/{id}` | partial: omitted fields keep their value |
-| Delete | `DELETE /api/<resource>/{id}` | permanent; `409` if other records use it |
+| Delete | `DELETE /api/<resource>/{id}` | soft delete (row kept with `deleted_at`, hidden from every API); `409` if live records use it |
+| Restore | `POST /api/<resource>/{id}/restore` | undo a soft delete; returns the record |
+| Permanent delete | `DELETE /api/<resource>/{id}/force` | only for a soft-deleted record; cannot be undone |
 
 ## Setup
 
@@ -67,6 +69,32 @@ curl -s -X POST $BASE/api/auth/forgot-password \
 curl -s -X POST $BASE/api/auth/reset-password \
   -H 'Content-Type: application/json' \
   -d '{"token":"<token from the reset email>","password":"test@1234","confirm_password":"test@1234"}'
+```
+
+## Deleted records
+
+Works the same on every resource; teams are used here.
+
+Every record has `deleted_at`: `null` while live, the deletion time once soft-deleted.
+Lists show live records only, unless `trashed` is set: `only` (deleted records) or `with` (both).
+
+```bash
+curl -s "$BASE/api/teams?trashed=only" -H "Authorization: Bearer $TOKEN"
+```
+
+Restore a deleted record. `404` if no such record, `409` if it is not deleted, or if it points to a
+record that is still deleted (restore that one first, e.g. the team before its level), or if its
+email was taken by a new user or employee in the meantime.
+
+```bash
+curl -s -X POST $BASE/api/teams/1/restore -H "Authorization: Bearer $TOKEN"
+```
+
+Permanently delete a record that is already soft-deleted. `409` if it is not deleted, or if other
+records, deleted ones included, still point to it (permanently delete those first).
+
+```bash
+curl -s -X DELETE $BASE/api/teams/1/force -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Teams
@@ -410,7 +438,7 @@ curl -s -X PUT $BASE/api/companies/1 \
 curl -s -X DELETE $BASE/api/companies/1 -H "Authorization: Bearer $TOKEN"
 ```
 
-`offical_name` (the contract's spelling) is also accepted. On update, a nested address edits the existing one, or is created if the company has none. Delete also removes the company's addresses.
+`offical_name` (the contract's spelling) is also accepted. On update, a nested address edits the existing one, or is created if the company has none. Delete, restore and permanent delete also apply to the company's addresses.
 
 ## Lots
 

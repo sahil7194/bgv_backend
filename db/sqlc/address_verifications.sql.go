@@ -14,12 +14,18 @@ import (
 const countAddressVerifications = `-- name: CountAddressVerifications :one
 SELECT COUNT(*)
 FROM address_verifications
-WHERE ($1::int IS NULL OR employee_id = $1)
-  AND ($2::int IS NULL OR verification_status_id = $2)
-  AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::int IS NULL OR employee_id = $2)
+  AND ($3::int IS NULL OR verification_status_id = $3)
+  AND ($4::boolean IS NULL OR (initiated_at IS NOT NULL) = $4)
 `
 
 type CountAddressVerificationsParams struct {
+	Trashed              pgtype.Text `json:"trashed"`
 	EmployeeID           pgtype.Int4 `json:"employee_id"`
 	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 	IsInitiated          pgtype.Bool `json:"is_initiated"`
@@ -27,7 +33,12 @@ type CountAddressVerificationsParams struct {
 
 // Total rows for the same filters as ListAddressVerifications (for pagination metadata).
 func (q *Queries) CountAddressVerifications(ctx context.Context, arg CountAddressVerificationsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countAddressVerifications, arg.EmployeeID, arg.VerificationStatusID, arg.IsInitiated)
+	row := q.db.QueryRow(ctx, countAddressVerifications,
+		arg.Trashed,
+		arg.EmployeeID,
+		arg.VerificationStatusID,
+		arg.IsInitiated,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -36,7 +47,8 @@ func (q *Queries) CountAddressVerifications(ctx context.Context, arg CountAddres
 const countAddressVerificationsByStatus = `-- name: CountAddressVerificationsByStatus :many
 SELECT p.id AS verification_status_id, p.title AS verification_status_title, COUNT(c.id) AS address_verifications_count
 FROM verification_statuses p
-LEFT JOIN address_verifications c ON c.verification_status_id = p.id
+LEFT JOIN address_verifications c ON c.verification_status_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.title
 ORDER BY address_verifications_count DESC, p.title
 `
@@ -77,7 +89,7 @@ INSERT INTO address_verifications (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 `
 
 type CreateAddressVerificationParams struct {
@@ -106,25 +118,42 @@ func (q *Queries) CreateAddressVerification(ctx context.Context, arg CreateAddre
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteAddressVerification = `-- name: DeleteAddressVerification :exec
-DELETE FROM address_verifications
-WHERE id = $1
+UPDATE address_verifications
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteAddressVerification(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteAddressVerification, id)
 	return err
 }
 
+const forceDeleteAddressVerification = `-- name: ForceDeleteAddressVerification :execrows
+DELETE FROM address_verifications
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteAddressVerification(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteAddressVerification, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getAddressVerificationByID = `-- name: GetAddressVerificationByID :one
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM address_verifications
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetAddressVerificationByID(ctx context.Context, id int32) (AddressVerification, error) {
@@ -138,6 +167,7 @@ func (q *Queries) GetAddressVerificationByID(ctx context.Context, id int32) (Add
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -151,6 +181,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM address_verifications
+WHERE deleted_at IS NULL
 `
 
 type GetAddressVerificationStatsRow struct {
@@ -177,9 +208,9 @@ func (q *Queries) GetAddressVerificationStats(ctx context.Context) (GetAddressVe
 }
 
 const getAddressVerificationsByEmployee = `-- name: GetAddressVerificationsByEmployee :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM address_verifications
-WHERE employee_id = $1
+WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC
 `
 
@@ -200,6 +231,7 @@ func (q *Queries) GetAddressVerificationsByEmployee(ctx context.Context, employe
 			&i.InitiatedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -212,16 +244,22 @@ func (q *Queries) GetAddressVerificationsByEmployee(ctx context.Context, employe
 }
 
 const listAddressVerifications = `-- name: ListAddressVerifications :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM address_verifications
-WHERE ($1::int IS NULL OR employee_id = $1)
-  AND ($2::int IS NULL OR verification_status_id = $2)
-  AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::int IS NULL OR employee_id = $2)
+  AND ($3::int IS NULL OR verification_status_id = $3)
+  AND ($4::boolean IS NULL OR (initiated_at IS NOT NULL) = $4)
 ORDER BY created_at DESC, id DESC
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListAddressVerificationsParams struct {
+	Trashed              pgtype.Text `json:"trashed"`
 	EmployeeID           pgtype.Int4 `json:"employee_id"`
 	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 	IsInitiated          pgtype.Bool `json:"is_initiated"`
@@ -230,8 +268,10 @@ type ListAddressVerificationsParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListAddressVerifications(ctx context.Context, arg ListAddressVerificationsParams) ([]AddressVerification, error) {
 	rows, err := q.db.Query(ctx, listAddressVerifications,
+		arg.Trashed,
 		arg.EmployeeID,
 		arg.VerificationStatusID,
 		arg.IsInitiated,
@@ -253,6 +293,7 @@ func (q *Queries) ListAddressVerifications(ctx context.Context, arg ListAddressV
 			&i.InitiatedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -264,6 +305,22 @@ func (q *Queries) ListAddressVerifications(ctx context.Context, arg ListAddressV
 	return items, nil
 }
 
+const restoreAddressVerification = `-- name: RestoreAddressVerification :execrows
+UPDATE address_verifications
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreAddressVerification(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreAddressVerification, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateAddressVerification = `-- name: UpdateAddressVerification :one
 UPDATE address_verifications
 SET employee_id = COALESCE($1, employee_id),
@@ -271,8 +328,8 @@ SET employee_id = COALESCE($1, employee_id),
     client_review = COALESCE($3, client_review),
     initiated_at = COALESCE($4, initiated_at),
     updated_at = NOW()
-WHERE id = $5
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+WHERE id = $5 AND deleted_at IS NULL
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 `
 
 type UpdateAddressVerificationParams struct {
@@ -301,6 +358,7 @@ func (q *Queries) UpdateAddressVerification(ctx context.Context, arg UpdateAddre
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

@@ -11,6 +11,7 @@ type VerificationStatusResource struct {
 	IsActive     bool    `json:"is_active"`
 	CreatedAt    string  `json:"created_at"`
 	UpdatedAt    string  `json:"updated_at"`
+	DeletedAt    *string `json:"deleted_at"`
 }
 
 func NewVerificationStatusResource(v db.VerificationStatus) VerificationStatusResource {
@@ -23,5 +24,6 @@ func NewVerificationStatusResource(v db.VerificationStatus) VerificationStatusRe
 		IsActive:     v.IsActive,
 		CreatedAt:    Timestamp(v.CreatedAt),
 		UpdatedAt:    Timestamp(v.UpdatedAt),
+		DeletedAt:    NullableTimestamp(v.DeletedAt),
 	}
 }

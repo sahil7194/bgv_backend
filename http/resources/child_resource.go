@@ -15,6 +15,7 @@ type ChildResource struct {
 	Parent    *IDName
 	CreatedAt string
 	UpdatedAt string
+	DeletedAt *string
 }
 
 func (c ChildResource) MarshalJSON() ([]byte, error) {
@@ -30,6 +31,7 @@ func (c ChildResource) MarshalJSON() ([]byte, error) {
 		{c.ParentKey, c.Parent},
 		{"created_at", c.CreatedAt},
 		{"updated_at", c.UpdatedAt},
+		{"deleted_at", c.DeletedAt},
 	}
 	for i, f := range fields {
 		if i > 0 {

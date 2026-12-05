@@ -12,6 +12,7 @@ type ContactResource struct {
 	IsActive    bool    `json:"is_active"`
 	CreatedAt   string  `json:"created_at"`
 	UpdatedAt   string  `json:"updated_at"`
+	DeletedAt   *string `json:"deleted_at"`
 }
 
 // NewContactResource fills the scalar fields; relations are set by the caller.
@@ -24,5 +25,6 @@ func NewContactResource(c db.Contact) ContactResource {
 		IsActive:   c.IsActive,
 		CreatedAt:  Timestamp(c.CreatedAt),
 		UpdatedAt:  Timestamp(c.UpdatedAt),
+		DeletedAt:  NullableTimestamp(c.DeletedAt),
 	}
 }

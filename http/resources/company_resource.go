@@ -11,6 +11,7 @@ type CompanyResource struct {
 	IsActive     bool    `json:"is_active"`
 	CreatedAt    string  `json:"created_at"`
 	UpdatedAt    string  `json:"updated_at"`
+	DeletedAt    *string `json:"deleted_at"`
 }
 
 // CompanyDetailResource is the show/create/update shape, with both addresses.
@@ -29,5 +30,6 @@ func NewCompanyResource(c db.Company) CompanyResource {
 		IsActive:     c.IsActive,
 		CreatedAt:    Timestamp(c.CreatedAt),
 		UpdatedAt:    Timestamp(c.UpdatedAt),
+		DeletedAt:    NullableTimestamp(c.DeletedAt),
 	}
 }

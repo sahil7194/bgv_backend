@@ -14,19 +14,25 @@ import (
 const countContactTypes = `-- name: CountContactTypes :one
 SELECT COUNT(*)
 FROM contact_types
-WHERE ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%')
-  AND ($2::boolean IS NULL OR is_active = $2)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%')
+  AND ($3::boolean IS NULL OR is_active = $3)
 `
 
 type CountContactTypesParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	IsActive pgtype.Bool `json:"is_active"`
 }
 
 // Total rows for the same filters as ListContactTypes (for pagination metadata).
 func (q *Queries) CountContactTypes(ctx context.Context, arg CountContactTypesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countContactTypes, arg.Search, arg.IsActive)
+	row := q.db.QueryRow(ctx, countContactTypes, arg.Trashed, arg.Search, arg.IsActive)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -39,7 +45,7 @@ INSERT INTO contact_types (
 ) VALUES (
     $1
 )
-RETURNING id, name, is_active, created_at, updated_at
+RETURNING id, name, is_active, created_at, updated_at, deleted_at
 `
 
 // ==========================================
@@ -54,25 +60,42 @@ func (q *Queries) CreateContactType(ctx context.Context, name string) (ContactTy
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteContactType = `-- name: DeleteContactType :exec
-DELETE FROM contact_types
-WHERE id = $1
+UPDATE contact_types
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteContactType(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteContactType, id)
 	return err
 }
 
+const forceDeleteContactType = `-- name: ForceDeleteContactType :execrows
+DELETE FROM contact_types
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteContactType(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteContactType, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getContactTypeByID = `-- name: GetContactTypeByID :one
-SELECT id, name, is_active, created_at, updated_at
+SELECT id, name, is_active, created_at, updated_at, deleted_at
 FROM contact_types
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetContactTypeByID(ctx context.Context, id int32) (ContactType, error) {
@@ -84,6 +107,28 @@ func (q *Queries) GetContactTypeByID(ctx context.Context, id int32) (ContactType
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const getContactTypeByIDWithTrashed = `-- name: GetContactTypeByIDWithTrashed :one
+SELECT id, name, is_active, created_at, updated_at, deleted_at
+FROM contact_types
+WHERE id = $1
+`
+
+// Includes soft-deleted rows: for nested relations and trash actions.
+func (q *Queries) GetContactTypeByIDWithTrashed(ctx context.Context, id int32) (ContactType, error) {
+	row := q.db.QueryRow(ctx, getContactTypeByIDWithTrashed, id)
+	var i ContactType
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -97,6 +142,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM contact_types
+WHERE deleted_at IS NULL
 `
 
 type GetContactTypeStatsRow struct {
@@ -123,16 +169,22 @@ func (q *Queries) GetContactTypeStats(ctx context.Context) (GetContactTypeStatsR
 }
 
 const listContactTypes = `-- name: ListContactTypes :many
-SELECT id, name, is_active, created_at, updated_at
+SELECT id, name, is_active, created_at, updated_at, deleted_at
 FROM contact_types
-WHERE ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%')
-  AND ($2::boolean IS NULL OR is_active = $2)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%')
+  AND ($3::boolean IS NULL OR is_active = $3)
 ORDER BY name, id
-LIMIT $4 OFFSET $3
+LIMIT $5 OFFSET $4
 `
 
 type ListContactTypesParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	IsActive pgtype.Bool `json:"is_active"`
 	Offset   int32       `json:"offset"`
@@ -140,8 +192,10 @@ type ListContactTypesParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListContactTypes(ctx context.Context, arg ListContactTypesParams) ([]ContactType, error) {
 	rows, err := q.db.Query(ctx, listContactTypes,
+		arg.Trashed,
 		arg.Search,
 		arg.IsActive,
 		arg.Offset,
@@ -160,6 +214,7 @@ func (q *Queries) ListContactTypes(ctx context.Context, arg ListContactTypesPara
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -171,11 +226,27 @@ func (q *Queries) ListContactTypes(ctx context.Context, arg ListContactTypesPara
 	return items, nil
 }
 
+const restoreContactType = `-- name: RestoreContactType :execrows
+UPDATE contact_types
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreContactType(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreContactType, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setContactTypeActive = `-- name: SetContactTypeActive :exec
 UPDATE contact_types
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetContactTypeActiveParams struct {
@@ -193,8 +264,8 @@ const updateContactType = `-- name: UpdateContactType :one
 UPDATE contact_types
 SET name = COALESCE($1, name),
     updated_at = NOW()
-WHERE id = $2
-RETURNING id, name, is_active, created_at, updated_at
+WHERE id = $2 AND deleted_at IS NULL
+RETURNING id, name, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateContactTypeParams struct {
@@ -212,6 +283,7 @@ func (q *Queries) UpdateContactType(ctx context.Context, arg UpdateContactTypePa
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

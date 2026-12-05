@@ -16,6 +16,7 @@ type EmployeeResource struct {
 	Lot         *IDName `json:"lot"`
 	CreatedAt   string  `json:"created_at"`
 	UpdatedAt   string  `json:"updated_at"`
+	DeletedAt   *string `json:"deleted_at"`
 }
 
 // NewEmployeeResource fills the scalar fields; relations are set by the caller.
@@ -31,5 +32,6 @@ func NewEmployeeResource(e db.GetEmployeeByIDRow) EmployeeResource {
 		IsActive:    e.IsActive,
 		CreatedAt:   Timestamp(e.CreatedAt),
 		UpdatedAt:   Timestamp(e.UpdatedAt),
+		DeletedAt:   NullableTimestamp(e.DeletedAt),
 	}
 }

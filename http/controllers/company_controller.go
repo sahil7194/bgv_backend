@@ -2,8 +2,10 @@ package controllers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -70,10 +72,10 @@ func saveAddress(ctx context.Context, q *db.Queries, current pgtype.Int4, req *r
 	return pgtype.Int4{Int32: a.ID, Valid: true}, err
 }
 
-// Index GET /api/companies?search=&is_active=&page=&per_page=
+// Index GET /api/companies?search=&is_active=&trashed=&page=&per_page=
 func (c *CompanyController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
-	p := db.ListCompaniesParams{Search: lq.Text("search"), IsActive: lq.Bool("is_active"), Limit: lq.Limit(), Offset: lq.Offset()}
+	p := db.ListCompaniesParams{Search: lq.Text("search"), IsActive: lq.Bool("is_active"), Trashed: lq.Trashed(), Limit: lq.Limit(), Offset: lq.Offset()}
 	if lq.Invalid(w) {
 		return
 	}
@@ -82,7 +84,7 @@ func (c *CompanyController) Index(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "list companies", err)
 		return
 	}
-	total, err := c.q.CountCompanies(r.Context(), db.CountCompaniesParams{Search: p.Search, IsActive: p.IsActive})
+	total, err := c.q.CountCompanies(r.Context(), db.CountCompaniesParams{Search: p.Search, IsActive: p.IsActive, Trashed: p.Trashed})
 	if err != nil {
 		serverError(w, "count companies", err)
 		return
@@ -224,10 +226,73 @@ func (c *CompanyController) Destroy(w http.ResponseWriter, r *http.Request) {
 	utils.Success(w, http.StatusOK, "company deleted successfully", nil)
 }
 
+// Restore POST /api/companies/{id}/restore — also restores the company's addresses.
+func (c *CompanyController) Restore(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok || !c.restoreRow(w, r, "company", id, restoreCompany, liveCheck(c.q.GetCompanyByID)) {
+		return
+	}
+	co, err := c.q.GetCompanyByID(r.Context(), id)
+	if err != nil {
+		writeDBError(w, "restore company", err)
+		return
+	}
+	c.respond(w, r, http.StatusOK, "company restored successfully", co)
+}
+
+// ForceDelete DELETE /api/companies/{id}/force — also removes the company's addresses.
+func (c *CompanyController) ForceDelete(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		c.forceDeleteRow(w, r, "company", id, forceDeleteCompany, liveCheck(c.q.GetCompanyByID))
+	}
+}
+
+// restoreCompany restores the addresses first: the company row points at them.
+func restoreCompany(q *db.Queries, ctx context.Context, id int32) (int64, error) {
+	co, err := q.GetCompanyByIDWithTrashed(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !co.DeletedAt.Valid) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	for _, addrID := range []pgtype.Int4{co.RegisteredAddressID, co.CorporateAddressID} {
+		if addrID.Valid {
+			if _, err := q.RestoreAddress(ctx, addrID.Int32); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return q.RestoreCompany(ctx, id)
+}
+
+// forceDeleteCompany deletes the company, then the addresses it pointed at.
+func forceDeleteCompany(q *db.Queries, ctx context.Context, id int32) (int64, error) {
+	co, err := q.GetCompanyByIDWithTrashed(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	n, err := q.ForceDeleteCompany(ctx, id)
+	if err != nil || n == 0 {
+		return n, err
+	}
+	for _, addrID := range []pgtype.Int4{co.RegisteredAddressID, co.CorporateAddressID} {
+		if addrID.Valid {
+			if _, err := q.ForceDeleteAddress(ctx, addrID.Int32); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return n, nil
+}
+
 // companyName is a lookup used for nested {id, name} relations.
 func companyName(q *db.Queries) func(context.Context, int32) (string, error) {
 	return func(ctx context.Context, id int32) (string, error) {
-		co, err := q.GetCompanyByID(ctx, id)
+		co, err := q.GetCompanyByIDWithTrashed(ctx, id)
 		return co.Name, err
 	}
 }

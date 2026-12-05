@@ -14,13 +14,19 @@ import (
 const countStates = `-- name: CountStates :one
 SELECT COUNT(*)
 FROM states
-WHERE ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR country_id = $2)
-  AND ($3::boolean IS NULL OR is_active = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR country_id = $3)
+  AND ($4::boolean IS NULL OR is_active = $4)
 `
 
 type CountStatesParams struct {
+	Trashed   pgtype.Text `json:"trashed"`
 	Search    pgtype.Text `json:"search"`
 	CountryID pgtype.Int4 `json:"country_id"`
 	IsActive  pgtype.Bool `json:"is_active"`
@@ -28,7 +34,12 @@ type CountStatesParams struct {
 
 // Total rows for the same filters as ListStates (for pagination metadata).
 func (q *Queries) CountStates(ctx context.Context, arg CountStatesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countStates, arg.Search, arg.CountryID, arg.IsActive)
+	row := q.db.QueryRow(ctx, countStates,
+		arg.Trashed,
+		arg.Search,
+		arg.CountryID,
+		arg.IsActive,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -37,7 +48,8 @@ func (q *Queries) CountStates(ctx context.Context, arg CountStatesParams) (int64
 const countStatesByCountry = `-- name: CountStatesByCountry :many
 SELECT p.id AS country_id, p.name AS country_name, COUNT(c.id) AS states_count
 FROM countries p
-LEFT JOIN states c ON c.country_id = p.id
+LEFT JOIN states c ON c.country_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY states_count DESC, p.name
 `
@@ -76,7 +88,7 @@ INSERT INTO states (
 ) VALUES (
     $1, $2
 )
-RETURNING id, name, country_id, is_active, created_at, updated_at
+RETURNING id, name, country_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateStateParams struct {
@@ -97,25 +109,42 @@ func (q *Queries) CreateState(ctx context.Context, arg CreateStateParams) (State
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteState = `-- name: DeleteState :exec
-DELETE FROM states
-WHERE id = $1
+UPDATE states
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteState(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteState, id)
 	return err
 }
 
+const forceDeleteState = `-- name: ForceDeleteState :execrows
+DELETE FROM states
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteState(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteState, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getStateByID = `-- name: GetStateByID :one
-SELECT id, name, country_id, is_active, created_at, updated_at
+SELECT id, name, country_id, is_active, created_at, updated_at, deleted_at
 FROM states
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetStateByID(ctx context.Context, id int32) (State, error) {
@@ -128,6 +157,29 @@ func (q *Queries) GetStateByID(ctx context.Context, id int32) (State, error) {
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const getStateByIDWithTrashed = `-- name: GetStateByIDWithTrashed :one
+SELECT id, name, country_id, is_active, created_at, updated_at, deleted_at
+FROM states
+WHERE id = $1
+`
+
+// Includes soft-deleted rows: for nested relations and trash actions.
+func (q *Queries) GetStateByIDWithTrashed(ctx context.Context, id int32) (State, error) {
+	row := q.db.QueryRow(ctx, getStateByIDWithTrashed, id)
+	var i State
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CountryID,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -141,6 +193,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM states
+WHERE deleted_at IS NULL
 `
 
 type GetStateStatsRow struct {
@@ -167,17 +220,23 @@ func (q *Queries) GetStateStats(ctx context.Context) (GetStateStatsRow, error) {
 }
 
 const listStates = `-- name: ListStates :many
-SELECT id, name, country_id, is_active, created_at, updated_at
+SELECT id, name, country_id, is_active, created_at, updated_at, deleted_at
 FROM states
-WHERE ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR country_id = $2)
-  AND ($3::boolean IS NULL OR is_active = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR country_id = $3)
+  AND ($4::boolean IS NULL OR is_active = $4)
 ORDER BY name, id
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListStatesParams struct {
+	Trashed   pgtype.Text `json:"trashed"`
 	Search    pgtype.Text `json:"search"`
 	CountryID pgtype.Int4 `json:"country_id"`
 	IsActive  pgtype.Bool `json:"is_active"`
@@ -186,8 +245,10 @@ type ListStatesParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListStates(ctx context.Context, arg ListStatesParams) ([]State, error) {
 	rows, err := q.db.Query(ctx, listStates,
+		arg.Trashed,
 		arg.Search,
 		arg.CountryID,
 		arg.IsActive,
@@ -208,6 +269,7 @@ func (q *Queries) ListStates(ctx context.Context, arg ListStatesParams) ([]State
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -219,11 +281,27 @@ func (q *Queries) ListStates(ctx context.Context, arg ListStatesParams) ([]State
 	return items, nil
 }
 
+const restoreState = `-- name: RestoreState :execrows
+UPDATE states
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreState(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreState, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setStateActive = `-- name: SetStateActive :exec
 UPDATE states
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetStateActiveParams struct {
@@ -242,8 +320,8 @@ UPDATE states
 SET name = COALESCE($1, name),
     country_id = COALESCE($2, country_id),
     updated_at = NOW()
-WHERE id = $3
-RETURNING id, name, country_id, is_active, created_at, updated_at
+WHERE id = $3 AND deleted_at IS NULL
+RETURNING id, name, country_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateStateParams struct {
@@ -263,6 +341,7 @@ func (q *Queries) UpdateState(ctx context.Context, arg UpdateStateParams) (State
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

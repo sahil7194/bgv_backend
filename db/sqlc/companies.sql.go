@@ -14,21 +14,27 @@ import (
 const countCompanies = `-- name: CountCompanies :one
 SELECT COUNT(*)
 FROM companies
-WHERE ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%'
-       OR official_name ILIKE '%' || $1 || '%'
-       OR website ILIKE '%' || $1 || '%')
-  AND ($2::boolean IS NULL OR is_active = $2)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%'
+       OR official_name ILIKE '%' || $2 || '%'
+       OR website ILIKE '%' || $2 || '%')
+  AND ($3::boolean IS NULL OR is_active = $3)
 `
 
 type CountCompaniesParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	IsActive pgtype.Bool `json:"is_active"`
 }
 
 // Total rows for the same filters as ListCompanies (for pagination metadata).
 func (q *Queries) CountCompanies(ctx context.Context, arg CountCompaniesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countCompanies, arg.Search, arg.IsActive)
+	row := q.db.QueryRow(ctx, countCompanies, arg.Trashed, arg.Search, arg.IsActive)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -45,7 +51,7 @@ INSERT INTO companies (
 ) VALUES (
     $1, $2, $3, $4, $5
 )
-RETURNING id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at
+RETURNING id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateCompanyParams struct {
@@ -78,25 +84,42 @@ func (q *Queries) CreateCompany(ctx context.Context, arg CreateCompanyParams) (C
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteCompany = `-- name: DeleteCompany :exec
-DELETE FROM companies
-WHERE id = $1
+UPDATE companies
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteCompany(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteCompany, id)
 	return err
 }
 
+const forceDeleteCompany = `-- name: ForceDeleteCompany :execrows
+DELETE FROM companies
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteCompany(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteCompany, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getCompanyByID = `-- name: GetCompanyByID :one
-SELECT id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at
+SELECT id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at, deleted_at
 FROM companies
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetCompanyByID(ctx context.Context, id int32) (Company, error) {
@@ -112,6 +135,32 @@ func (q *Queries) GetCompanyByID(ctx context.Context, id int32) (Company, error)
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const getCompanyByIDWithTrashed = `-- name: GetCompanyByIDWithTrashed :one
+SELECT id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at, deleted_at
+FROM companies
+WHERE id = $1
+`
+
+// Includes soft-deleted rows: for nested relations and trash actions.
+func (q *Queries) GetCompanyByIDWithTrashed(ctx context.Context, id int32) (Company, error) {
+	row := q.db.QueryRow(ctx, getCompanyByIDWithTrashed, id)
+	var i Company
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.OfficialName,
+		&i.Website,
+		&i.RegisteredAddressID,
+		&i.CorporateAddressID,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -125,6 +174,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM companies
+WHERE deleted_at IS NULL
 `
 
 type GetCompanyStatsRow struct {
@@ -151,18 +201,24 @@ func (q *Queries) GetCompanyStats(ctx context.Context) (GetCompanyStatsRow, erro
 }
 
 const listCompanies = `-- name: ListCompanies :many
-SELECT id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at
+SELECT id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at, deleted_at
 FROM companies
-WHERE ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%'
-       OR official_name ILIKE '%' || $1 || '%'
-       OR website ILIKE '%' || $1 || '%')
-  AND ($2::boolean IS NULL OR is_active = $2)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%'
+       OR official_name ILIKE '%' || $2 || '%'
+       OR website ILIKE '%' || $2 || '%')
+  AND ($3::boolean IS NULL OR is_active = $3)
 ORDER BY created_at DESC, id DESC
-LIMIT $4 OFFSET $3
+LIMIT $5 OFFSET $4
 `
 
 type ListCompaniesParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	IsActive pgtype.Bool `json:"is_active"`
 	Offset   int32       `json:"offset"`
@@ -170,8 +226,10 @@ type ListCompaniesParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListCompanies(ctx context.Context, arg ListCompaniesParams) ([]Company, error) {
 	rows, err := q.db.Query(ctx, listCompanies,
+		arg.Trashed,
 		arg.Search,
 		arg.IsActive,
 		arg.Offset,
@@ -194,6 +252,7 @@ func (q *Queries) ListCompanies(ctx context.Context, arg ListCompaniesParams) ([
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -205,11 +264,27 @@ func (q *Queries) ListCompanies(ctx context.Context, arg ListCompaniesParams) ([
 	return items, nil
 }
 
+const restoreCompany = `-- name: RestoreCompany :execrows
+UPDATE companies
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreCompany(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreCompany, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setCompanyActive = `-- name: SetCompanyActive :exec
 UPDATE companies
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetCompanyActiveParams struct {
@@ -231,8 +306,8 @@ SET name = COALESCE($1, name),
     registered_address_id = COALESCE($4, registered_address_id),
     corporate_address_id = COALESCE($5, corporate_address_id),
     updated_at = NOW()
-WHERE id = $6
-RETURNING id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at
+WHERE id = $6 AND deleted_at IS NULL
+RETURNING id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateCompanyParams struct {
@@ -265,6 +340,7 @@ func (q *Queries) UpdateCompany(ctx context.Context, arg UpdateCompanyParams) (C
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

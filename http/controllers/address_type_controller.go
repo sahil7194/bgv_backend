@@ -12,7 +12,7 @@ import (
 
 func NewAddressTypeController(pool *pgxpool.Pool, q *db.Queries) *MasterController {
 	toRes := func(t db.AddressType) resources.MasterResource {
-		return resources.NewMasterResource(t.ID, t.Name, t.IsActive, t.CreatedAt, t.UpdatedAt)
+		return resources.NewMasterResource(t.ID, t.Name, t.IsActive, t.CreatedAt, t.UpdatedAt, t.DeletedAt)
 	}
 	return newMasterController(pool, q, "address type", "address types", 100, nameStore{
 		create: func(ctx context.Context, q *db.Queries, name string) (resources.MasterResource, error) {
@@ -28,11 +28,11 @@ func NewAddressTypeController(pool *pgxpool.Pool, q *db.Queries) *MasterControll
 			return toRes(t), err
 		},
 		list: func(ctx context.Context, q *db.Queries, f nameFilter) ([]resources.MasterResource, error) {
-			rows, err := q.ListAddressTypes(ctx, db.ListAddressTypesParams{Search: f.Search, IsActive: f.IsActive, Limit: f.Limit, Offset: f.Offset})
+			rows, err := q.ListAddressTypes(ctx, db.ListAddressTypesParams{Search: f.Search, IsActive: f.IsActive, Trashed: f.Trashed, Limit: f.Limit, Offset: f.Offset})
 			return mapSlice(rows, toRes), err
 		},
 		count: func(ctx context.Context, q *db.Queries, f nameFilter) (int64, error) {
-			return q.CountAddressTypes(ctx, db.CountAddressTypesParams{Search: f.Search, IsActive: f.IsActive})
+			return q.CountAddressTypes(ctx, db.CountAddressTypesParams{Search: f.Search, IsActive: f.IsActive, Trashed: f.Trashed})
 		},
 		setActive: func(ctx context.Context, q *db.Queries, id int32, active bool) error {
 			return q.SetAddressTypeActive(ctx, db.SetAddressTypeActiveParams{ID: id, IsActive: active})
@@ -40,13 +40,15 @@ func NewAddressTypeController(pool *pgxpool.Pool, q *db.Queries) *MasterControll
 		delete: func(ctx context.Context, q *db.Queries, id int32) error {
 			return q.DeleteAddressType(ctx, id)
 		},
+		restore:     (*db.Queries).RestoreAddressType,
+		forceDelete: (*db.Queries).ForceDeleteAddressType,
 	})
 }
 
 // addressTypeName is a lookup used for nested {id, name} relations.
 func addressTypeName(q *db.Queries) func(context.Context, int32) (string, error) {
 	return func(ctx context.Context, id int32) (string, error) {
-		t, err := q.GetAddressTypeByID(ctx, id)
+		t, err := q.GetAddressTypeByIDWithTrashed(ctx, id)
 		return t.Name, err
 	}
 }
