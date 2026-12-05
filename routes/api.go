@@ -85,5 +85,5 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	resource(mux, auth, "/api/employment-verifications", controllers.NewEmploymentVerificationController(pool, q))
 	resource(mux, auth, "/api/reference-verifications", controllers.NewReferenceVerificationController(pool, q))
 
-	return mux
+	return middleware.CORS(cfg.CORSAllowedOrigins, cfg.IsLocal())(mux)
 }
