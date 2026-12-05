@@ -14,14 +14,19 @@ import (
 const countLots = `-- name: CountLots :one
 SELECT COUNT(*)
 FROM lots
-WHERE deleted_at IS NULL
-  AND ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR company_id = $2)
-  AND ($3::boolean IS NULL OR is_active = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR company_id = $3)
+  AND ($4::boolean IS NULL OR is_active = $4)
 `
 
 type CountLotsParams struct {
+	Trashed   pgtype.Text `json:"trashed"`
 	Search    pgtype.Text `json:"search"`
 	CompanyID pgtype.Int4 `json:"company_id"`
 	IsActive  pgtype.Bool `json:"is_active"`
@@ -29,7 +34,12 @@ type CountLotsParams struct {
 
 // Total rows for the same filters as ListLots (for pagination metadata).
 func (q *Queries) CountLots(ctx context.Context, arg CountLotsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countLots, arg.Search, arg.CompanyID, arg.IsActive)
+	row := q.db.QueryRow(ctx, countLots,
+		arg.Trashed,
+		arg.Search,
+		arg.CompanyID,
+		arg.IsActive,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -117,6 +127,20 @@ func (q *Queries) DeleteLot(ctx context.Context, id int32) error {
 	return err
 }
 
+const forceDeleteLot = `-- name: ForceDeleteLot :execrows
+DELETE FROM lots
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteLot(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteLot, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getLotByID = `-- name: GetLotByID :one
 SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at
 FROM lots
@@ -125,6 +149,28 @@ WHERE id = $1 AND deleted_at IS NULL
 
 func (q *Queries) GetLotByID(ctx context.Context, id int32) (Lot, error) {
 	row := q.db.QueryRow(ctx, getLotByID, id)
+	var i Lot
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CompanyID,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const getLotByIDWithTrashed = `-- name: GetLotByIDWithTrashed :one
+SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at
+FROM lots
+WHERE id = $1
+`
+
+// Includes soft-deleted rows: for nested relations and trash actions.
+func (q *Queries) GetLotByIDWithTrashed(ctx context.Context, id int32) (Lot, error) {
+	row := q.db.QueryRow(ctx, getLotByIDWithTrashed, id)
 	var i Lot
 	err := row.Scan(
 		&i.ID,
@@ -176,16 +222,21 @@ func (q *Queries) GetLotStats(ctx context.Context) (GetLotStatsRow, error) {
 const listLots = `-- name: ListLots :many
 SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at
 FROM lots
-WHERE deleted_at IS NULL
-  AND ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR company_id = $2)
-  AND ($3::boolean IS NULL OR is_active = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR company_id = $3)
+  AND ($4::boolean IS NULL OR is_active = $4)
 ORDER BY created_at DESC, id DESC
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListLotsParams struct {
+	Trashed   pgtype.Text `json:"trashed"`
 	Search    pgtype.Text `json:"search"`
 	CompanyID pgtype.Int4 `json:"company_id"`
 	IsActive  pgtype.Bool `json:"is_active"`
@@ -194,8 +245,10 @@ type ListLotsParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListLots(ctx context.Context, arg ListLotsParams) ([]Lot, error) {
 	rows, err := q.db.Query(ctx, listLots,
+		arg.Trashed,
 		arg.Search,
 		arg.CompanyID,
 		arg.IsActive,
@@ -226,6 +279,22 @@ func (q *Queries) ListLots(ctx context.Context, arg ListLotsParams) ([]Lot, erro
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreLot = `-- name: RestoreLot :execrows
+UPDATE lots
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreLot(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreLot, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setLotActive = `-- name: SetLotActive :exec

@@ -24,9 +24,14 @@ WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListAddresses :many
 -- Paginated list. All filters are optional (pass NULL to skip).
+-- trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 SELECT *
 FROM addresses
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('search')::text IS NULL
        OR line_one ILIKE '%' || sqlc.narg('search') || '%'
        OR line_two ILIKE '%' || sqlc.narg('search') || '%'
@@ -44,7 +49,11 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListAddresses (for pagination metadata).
 SELECT COUNT(*)
 FROM addresses
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('search')::text IS NULL
        OR line_one ILIKE '%' || sqlc.narg('search') || '%'
        OR line_two ILIKE '%' || sqlc.narg('search') || '%'
@@ -103,3 +112,21 @@ LEFT JOIN addresses c ON c.address_type_id = p.id AND c.deleted_at IS NULL
 WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY addresses_count DESC, p.name;
+
+-- name: GetAddressByIDWithTrashed :one
+-- Includes soft-deleted rows: for nested relations and trash actions.
+SELECT *
+FROM addresses
+WHERE id = $1;
+
+-- name: RestoreAddress :execrows
+-- Undo a soft delete. 0 rows: no soft-deleted row with this id.
+UPDATE addresses
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL;
+
+-- name: ForceDeleteAddress :execrows
+-- Permanent delete, only for a row that is already soft-deleted.
+DELETE FROM addresses
+WHERE id = $1 AND deleted_at IS NOT NULL;

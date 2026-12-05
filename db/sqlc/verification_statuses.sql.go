@@ -14,15 +14,20 @@ import (
 const countVerificationStatuses = `-- name: CountVerificationStatuses :one
 SELECT COUNT(*)
 FROM verification_statuses
-WHERE deleted_at IS NULL
-  AND ($1::text IS NULL
-       OR title ILIKE '%' || $1 || '%'
-       OR description ILIKE '%' || $1 || '%')
-  AND ($2::text IS NULL OR type = $2)
-  AND ($3::boolean IS NULL OR is_active = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR title ILIKE '%' || $2 || '%'
+       OR description ILIKE '%' || $2 || '%')
+  AND ($3::text IS NULL OR type = $3)
+  AND ($4::boolean IS NULL OR is_active = $4)
 `
 
 type CountVerificationStatusesParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	Type     pgtype.Text `json:"type"`
 	IsActive pgtype.Bool `json:"is_active"`
@@ -30,7 +35,12 @@ type CountVerificationStatusesParams struct {
 
 // Total rows for the same filters as ListVerificationStatuses (for pagination metadata).
 func (q *Queries) CountVerificationStatuses(ctx context.Context, arg CountVerificationStatusesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countVerificationStatuses, arg.Search, arg.Type, arg.IsActive)
+	row := q.db.QueryRow(ctx, countVerificationStatuses,
+		arg.Trashed,
+		arg.Search,
+		arg.Type,
+		arg.IsActive,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -127,6 +137,20 @@ func (q *Queries) DeleteVerificationStatus(ctx context.Context, id int32) error 
 	return err
 }
 
+const forceDeleteVerificationStatus = `-- name: ForceDeleteVerificationStatus :execrows
+DELETE FROM verification_statuses
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteVerificationStatus(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteVerificationStatus, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getVerificationStatusByID = `-- name: GetVerificationStatusByID :one
 SELECT id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at
 FROM verification_statuses
@@ -135,6 +159,30 @@ WHERE id = $1 AND deleted_at IS NULL
 
 func (q *Queries) GetVerificationStatusByID(ctx context.Context, id int32) (VerificationStatus, error) {
 	row := q.db.QueryRow(ctx, getVerificationStatusByID, id)
+	var i VerificationStatus
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Type,
+		&i.ShowOnReport,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const getVerificationStatusByIDWithTrashed = `-- name: GetVerificationStatusByIDWithTrashed :one
+SELECT id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at
+FROM verification_statuses
+WHERE id = $1
+`
+
+// Includes soft-deleted rows: for nested relations and trash actions.
+func (q *Queries) GetVerificationStatusByIDWithTrashed(ctx context.Context, id int32) (VerificationStatus, error) {
+	row := q.db.QueryRow(ctx, getVerificationStatusByIDWithTrashed, id)
 	var i VerificationStatus
 	err := row.Scan(
 		&i.ID,
@@ -188,17 +236,22 @@ func (q *Queries) GetVerificationStatusStats(ctx context.Context) (GetVerificati
 const listVerificationStatuses = `-- name: ListVerificationStatuses :many
 SELECT id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at
 FROM verification_statuses
-WHERE deleted_at IS NULL
-  AND ($1::text IS NULL
-       OR title ILIKE '%' || $1 || '%'
-       OR description ILIKE '%' || $1 || '%')
-  AND ($2::text IS NULL OR type = $2)
-  AND ($3::boolean IS NULL OR is_active = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR title ILIKE '%' || $2 || '%'
+       OR description ILIKE '%' || $2 || '%')
+  AND ($3::text IS NULL OR type = $3)
+  AND ($4::boolean IS NULL OR is_active = $4)
 ORDER BY title, id
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListVerificationStatusesParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	Type     pgtype.Text `json:"type"`
 	IsActive pgtype.Bool `json:"is_active"`
@@ -207,8 +260,10 @@ type ListVerificationStatusesParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListVerificationStatuses(ctx context.Context, arg ListVerificationStatusesParams) ([]VerificationStatus, error) {
 	rows, err := q.db.Query(ctx, listVerificationStatuses,
+		arg.Trashed,
 		arg.Search,
 		arg.Type,
 		arg.IsActive,
@@ -241,6 +296,22 @@ func (q *Queries) ListVerificationStatuses(ctx context.Context, arg ListVerifica
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreVerificationStatus = `-- name: RestoreVerificationStatus :execrows
+UPDATE verification_statuses
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreVerificationStatus(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreVerificationStatus, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setVerificationStatusActive = `-- name: SetVerificationStatusActive :exec

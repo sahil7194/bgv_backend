@@ -20,13 +20,14 @@ func NewVerificationStatusController(pool *pgxpool.Pool, q *db.Queries) *Verific
 	return &VerificationStatusController{base: newBase(pool, q)}
 }
 
-// Index GET /api/verification-statuses?search=&type=&is_active=&page=&per_page=
+// Index GET /api/verification-statuses?search=&type=&is_active=&trashed=&page=&per_page=
 func (c *VerificationStatusController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
 	p := db.ListVerificationStatusesParams{
 		Search:   lq.Text("search"),
 		Type:     lq.Text("type"),
 		IsActive: lq.Bool("is_active"),
+		Trashed:  lq.Trashed(),
 		Limit:    lq.Limit(),
 		Offset:   lq.Offset(),
 	}
@@ -39,7 +40,7 @@ func (c *VerificationStatusController) Index(w http.ResponseWriter, r *http.Requ
 		serverError(w, "list verification statuses", err)
 		return
 	}
-	total, err := c.q.CountVerificationStatuses(r.Context(), db.CountVerificationStatusesParams{Search: p.Search, Type: p.Type, IsActive: p.IsActive})
+	total, err := c.q.CountVerificationStatuses(r.Context(), db.CountVerificationStatusesParams{Search: p.Search, Type: p.Type, IsActive: p.IsActive, Trashed: p.Trashed})
 	if err != nil {
 		serverError(w, "count verification statuses", err)
 		return
@@ -147,10 +148,31 @@ func (c *VerificationStatusController) Destroy(w http.ResponseWriter, r *http.Re
 	utils.Success(w, http.StatusOK, "verification status deleted successfully", nil)
 }
 
+// Restore POST /api/verification-statuses/{id}/restore
+func (c *VerificationStatusController) Restore(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok || !c.restoreRow(w, r, "verification status", id, (*db.Queries).RestoreVerificationStatus, liveCheck(c.q.GetVerificationStatusByID)) {
+		return
+	}
+	row, err := c.q.GetVerificationStatusByID(r.Context(), id)
+	if err != nil {
+		writeDBError(w, "restore verification status", err)
+		return
+	}
+	utils.Success(w, http.StatusOK, "verification status restored successfully", resources.NewVerificationStatusResource(row))
+}
+
+// ForceDelete DELETE /api/verification-statuses/{id}/force
+func (c *VerificationStatusController) ForceDelete(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		c.forceDeleteRow(w, r, "verification status", id, (*db.Queries).ForceDeleteVerificationStatus, liveCheck(c.q.GetVerificationStatusByID))
+	}
+}
+
 // verificationStatusName is a lookup used for nested {id, name} relations.
 func verificationStatusName(q *db.Queries) func(context.Context, int32) (string, error) {
 	return func(ctx context.Context, id int32) (string, error) {
-		v, err := q.GetVerificationStatusByID(ctx, id)
+		v, err := q.GetVerificationStatusByIDWithTrashed(ctx, id)
 		return v.Title, err
 	}
 }

@@ -45,7 +45,7 @@ func (c *ContactController) respond(w http.ResponseWriter, r *http.Request, stat
 	utils.Success(w, status, msg, res)
 }
 
-// Index GET /api/contacts?search=&company_id=&contact_type_id=&is_helpfull=&is_active=&page=&per_page=
+// Index GET /api/contacts?search=&company_id=&contact_type_id=&is_helpfull=&is_active=&trashed=&page=&per_page=
 func (c *ContactController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
 	p := db.ListContactsParams{
@@ -54,6 +54,7 @@ func (c *ContactController) Index(w http.ResponseWriter, r *http.Request) {
 		ContactTypeID: lq.Int4("contact_type_id"),
 		IsHelpfull:    lq.Bool("is_helpfull"),
 		IsActive:      lq.Bool("is_active"),
+		Trashed:       lq.Trashed(),
 		Limit:         lq.Limit(),
 		Offset:        lq.Offset(),
 	}
@@ -66,7 +67,7 @@ func (c *ContactController) Index(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	total, err := c.q.CountContacts(r.Context(), db.CountContactsParams{
-		Search: p.Search, CompanyID: p.CompanyID, ContactTypeID: p.ContactTypeID, IsHelpfull: p.IsHelpfull, IsActive: p.IsActive,
+		Search: p.Search, CompanyID: p.CompanyID, ContactTypeID: p.ContactTypeID, IsHelpfull: p.IsHelpfull, IsActive: p.IsActive, Trashed: p.Trashed,
 	})
 	if err != nil {
 		serverError(w, "count contacts", err)
@@ -183,4 +184,25 @@ func (c *ContactController) Destroy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	utils.Success(w, http.StatusOK, "contact deleted successfully", nil)
+}
+
+// Restore POST /api/contacts/{id}/restore
+func (c *ContactController) Restore(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok || !c.restoreRow(w, r, "contact", id, (*db.Queries).RestoreContact, liveCheck(c.q.GetContactByID)) {
+		return
+	}
+	row, err := c.q.GetContactByID(r.Context(), id)
+	if err != nil {
+		writeDBError(w, "restore contact", err)
+		return
+	}
+	c.respond(w, r, http.StatusOK, "contact restored successfully", row)
+}
+
+// ForceDelete DELETE /api/contacts/{id}/force
+func (c *ContactController) ForceDelete(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		c.forceDeleteRow(w, r, "contact", id, (*db.Queries).ForceDeleteContact, liveCheck(c.q.GetContactByID))
+	}
 }

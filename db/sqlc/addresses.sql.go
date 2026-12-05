@@ -14,20 +14,25 @@ import (
 const countAddresses = `-- name: CountAddresses :one
 SELECT COUNT(*)
 FROM addresses
-WHERE deleted_at IS NULL
-  AND ($1::text IS NULL
-       OR line_one ILIKE '%' || $1 || '%'
-       OR line_two ILIKE '%' || $1 || '%'
-       OR pin_code ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR address_type_id = $2)
-  AND ($3::int IS NULL OR country_id = $3)
-  AND ($4::int IS NULL OR state_id = $4)
-  AND ($5::int IS NULL OR district_id = $5)
-  AND ($6::int IS NULL OR taluka_id = $6)
-  AND ($7::boolean IS NULL OR is_active = $7)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR line_one ILIKE '%' || $2 || '%'
+       OR line_two ILIKE '%' || $2 || '%'
+       OR pin_code ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR address_type_id = $3)
+  AND ($4::int IS NULL OR country_id = $4)
+  AND ($5::int IS NULL OR state_id = $5)
+  AND ($6::int IS NULL OR district_id = $6)
+  AND ($7::int IS NULL OR taluka_id = $7)
+  AND ($8::boolean IS NULL OR is_active = $8)
 `
 
 type CountAddressesParams struct {
+	Trashed       pgtype.Text `json:"trashed"`
 	Search        pgtype.Text `json:"search"`
 	AddressTypeID pgtype.Int4 `json:"address_type_id"`
 	CountryID     pgtype.Int4 `json:"country_id"`
@@ -40,6 +45,7 @@ type CountAddressesParams struct {
 // Total rows for the same filters as ListAddresses (for pagination metadata).
 func (q *Queries) CountAddresses(ctx context.Context, arg CountAddressesParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countAddresses,
+		arg.Trashed,
 		arg.Search,
 		arg.AddressTypeID,
 		arg.CountryID,
@@ -162,6 +168,20 @@ func (q *Queries) DeleteAddress(ctx context.Context, id int32) error {
 	return err
 }
 
+const forceDeleteAddress = `-- name: ForceDeleteAddress :execrows
+DELETE FROM addresses
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteAddress(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteAddress, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getAddressByID = `-- name: GetAddressByID :one
 SELECT id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at, deleted_at
 FROM addresses
@@ -170,6 +190,34 @@ WHERE id = $1 AND deleted_at IS NULL
 
 func (q *Queries) GetAddressByID(ctx context.Context, id int32) (Address, error) {
 	row := q.db.QueryRow(ctx, getAddressByID, id)
+	var i Address
+	err := row.Scan(
+		&i.ID,
+		&i.AddressTypeID,
+		&i.LineOne,
+		&i.LineTwo,
+		&i.PinCode,
+		&i.CountryID,
+		&i.StateID,
+		&i.DistrictID,
+		&i.TalukaID,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const getAddressByIDWithTrashed = `-- name: GetAddressByIDWithTrashed :one
+SELECT id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at, deleted_at
+FROM addresses
+WHERE id = $1
+`
+
+// Includes soft-deleted rows: for nested relations and trash actions.
+func (q *Queries) GetAddressByIDWithTrashed(ctx context.Context, id int32) (Address, error) {
+	row := q.db.QueryRow(ctx, getAddressByIDWithTrashed, id)
 	var i Address
 	err := row.Scan(
 		&i.ID,
@@ -227,22 +275,27 @@ func (q *Queries) GetAddressStats(ctx context.Context) (GetAddressStatsRow, erro
 const listAddresses = `-- name: ListAddresses :many
 SELECT id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at, deleted_at
 FROM addresses
-WHERE deleted_at IS NULL
-  AND ($1::text IS NULL
-       OR line_one ILIKE '%' || $1 || '%'
-       OR line_two ILIKE '%' || $1 || '%'
-       OR pin_code ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR address_type_id = $2)
-  AND ($3::int IS NULL OR country_id = $3)
-  AND ($4::int IS NULL OR state_id = $4)
-  AND ($5::int IS NULL OR district_id = $5)
-  AND ($6::int IS NULL OR taluka_id = $6)
-  AND ($7::boolean IS NULL OR is_active = $7)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR line_one ILIKE '%' || $2 || '%'
+       OR line_two ILIKE '%' || $2 || '%'
+       OR pin_code ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR address_type_id = $3)
+  AND ($4::int IS NULL OR country_id = $4)
+  AND ($5::int IS NULL OR state_id = $5)
+  AND ($6::int IS NULL OR district_id = $6)
+  AND ($7::int IS NULL OR taluka_id = $7)
+  AND ($8::boolean IS NULL OR is_active = $8)
 ORDER BY created_at DESC, id DESC
-LIMIT $9 OFFSET $8
+LIMIT $10 OFFSET $9
 `
 
 type ListAddressesParams struct {
+	Trashed       pgtype.Text `json:"trashed"`
 	Search        pgtype.Text `json:"search"`
 	AddressTypeID pgtype.Int4 `json:"address_type_id"`
 	CountryID     pgtype.Int4 `json:"country_id"`
@@ -255,8 +308,10 @@ type ListAddressesParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListAddresses(ctx context.Context, arg ListAddressesParams) ([]Address, error) {
 	rows, err := q.db.Query(ctx, listAddresses,
+		arg.Trashed,
 		arg.Search,
 		arg.AddressTypeID,
 		arg.CountryID,
@@ -297,6 +352,22 @@ func (q *Queries) ListAddresses(ctx context.Context, arg ListAddressesParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreAddress = `-- name: RestoreAddress :execrows
+UPDATE addresses
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreAddress(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreAddress, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setAddressActive = `-- name: SetAddressActive :exec

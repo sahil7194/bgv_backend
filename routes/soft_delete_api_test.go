@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 )
@@ -71,5 +72,146 @@ func TestSoftDelete(t *testing.T) {
 			t.Fatal("expected a new row")
 		}
 		a.post("/api/users", user).status(http.StatusConflict).fieldError("email")
+	})
+}
+
+func TestTrashActions(t *testing.T) {
+	a := newAPI(t)
+	ctx := context.Background()
+
+	t.Run("trashed filter on lists", func(t *testing.T) {
+		a.t = t
+		live := newTeam(a, "Live")
+		gone := newTeam(a, "Gone")
+		a.delete(a.path("/api/teams", gone)).status(http.StatusOK)
+
+		r := a.get("/api/teams?trashed=only").status(http.StatusOK)
+		if r.total() != 1 || r.list()[0]["name"] != "Gone" || r.list()[0]["deleted_at"] == nil {
+			t.Fatalf("trashed=only: %v", r.list())
+		}
+		if got := a.get("/api/teams?trashed=with").status(http.StatusOK).total(); got != 2 {
+			t.Fatalf("trashed=with total = %d, want 2", got)
+		}
+		r = a.get("/api/teams").status(http.StatusOK)
+		if r.total() != 1 || r.list()[0]["deleted_at"] != nil {
+			t.Fatalf("default list: %v", r.list())
+		}
+		a.get(a.path("/api/teams", live)).status(http.StatusOK).expect("deleted_at", nil)
+		a.get("/api/teams?trashed=yes").status(http.StatusUnprocessableEntity).fieldError("trashed")
+	})
+
+	t.Run("trashed child still shows its deleted parent", func(t *testing.T) {
+		a.t = t
+		team := newTeam(a, "Old team")
+		level := a.createID("/api/levels", map[string]any{"name": "Old level", "team_id": team})
+		a.delete(a.path("/api/levels", level)).status(http.StatusOK)
+		a.delete(a.path("/api/teams", team)).status(http.StatusOK)
+
+		r := a.get("/api/levels?trashed=only").status(http.StatusOK)
+		if r.total() != 1 || dig(t, r.list()[0], "team.name") != "Old team" {
+			t.Fatalf("trashed level should name its deleted team: %v", r.list())
+		}
+	})
+
+	t.Run("restore", func(t *testing.T) {
+		a.t = t
+		team := newTeam(a, "Comeback")
+		a.delete(a.path("/api/teams", team)).status(http.StatusOK)
+		a.post(a.path("/api/teams", team)+"/restore", nil).status(http.StatusOK).
+			expect("name", "Comeback").expect("deleted_at", nil)
+		a.get(a.path("/api/teams", team)).status(http.StatusOK)
+
+		a.post(a.path("/api/teams", team)+"/restore", nil).status(http.StatusConflict) // not deleted
+		a.post("/api/teams/999999/restore", nil).status(http.StatusNotFound)
+	})
+
+	t.Run("restore needs a live parent", func(t *testing.T) {
+		a.t = t
+		team := newTeam(a, "Parent")
+		level := a.createID("/api/levels", map[string]any{"name": "Child", "team_id": team})
+		a.delete(a.path("/api/levels", level)).status(http.StatusOK)
+		a.delete(a.path("/api/teams", team)).status(http.StatusOK)
+
+		a.post(a.path("/api/levels", level)+"/restore", nil).status(http.StatusConflict).fieldError("team_id")
+		a.post(a.path("/api/teams", team)+"/restore", nil).status(http.StatusOK)
+		a.post(a.path("/api/levels", level)+"/restore", nil).status(http.StatusOK).expect("team.name", "Parent")
+	})
+
+	t.Run("restore refuses a reused email", func(t *testing.T) {
+		a.t = t
+		user := map[string]any{"first_name": "Dup", "email": "dup@user.com", "password": "dup@12345"}
+		first := a.createID("/api/users", user)
+		a.delete(a.path("/api/users", first)).status(http.StatusOK)
+		a.createID("/api/users", user)
+		a.post(a.path("/api/users", first)+"/restore", nil).status(http.StatusConflict).fieldError("email")
+	})
+
+	t.Run("force delete", func(t *testing.T) {
+		a.t = t
+		team := newTeam(a, "Doomed")
+		a.delete(a.path("/api/teams", team)+"/force").status(http.StatusConflict) // must be soft-deleted first
+		a.delete(a.path("/api/teams", team)).status(http.StatusOK)
+		a.delete(a.path("/api/teams", team)+"/force").status(http.StatusOK)
+
+		var n int
+		if err := testPool.QueryRow(ctx, `SELECT COUNT(*) FROM teams WHERE id = $1`, team).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Fatal("team row should be gone")
+		}
+		a.post(a.path("/api/teams", team)+"/restore", nil).status(http.StatusNotFound)
+		a.delete(a.path("/api/teams", team)+"/force").status(http.StatusNotFound)
+	})
+
+	t.Run("force delete is blocked by soft-deleted children", func(t *testing.T) {
+		a.t = t
+		team := newTeam(a, "Holder")
+		level := a.createID("/api/levels", map[string]any{"name": "Held", "team_id": team})
+		a.delete(a.path("/api/levels", level)).status(http.StatusOK)
+		a.delete(a.path("/api/teams", team)).status(http.StatusOK)
+
+		a.delete(a.path("/api/teams", team)+"/force").status(http.StatusConflict)
+		a.delete(a.path("/api/levels", level)+"/force").status(http.StatusOK)
+		a.delete(a.path("/api/teams", team)+"/force").status(http.StatusOK)
+	})
+
+	t.Run("company restore and force delete take its addresses along", func(t *testing.T) {
+		a.t = t
+		geo := newGeo(a, "TR")
+		r := a.post("/api/companies", map[string]any{"name": "Trash Co", "registered_address": geo.payload()}).status(http.StatusCreated)
+		company := r.id()
+		address := dig(t, r.obj(), "registered_address.id").(int)
+
+		a.delete(a.path("/api/companies", company)).status(http.StatusOK)
+		a.get(a.path("/api/addresses", address)).status(http.StatusNotFound)
+		a.post(a.path("/api/companies", company)+"/restore", nil).status(http.StatusOK).
+			expect("registered_address.id", address)
+		a.get(a.path("/api/addresses", address)).status(http.StatusOK)
+
+		a.delete(a.path("/api/companies", company)).status(http.StatusOK)
+		a.delete(a.path("/api/companies", company)+"/force").status(http.StatusOK)
+		var n int
+		if err := testPool.QueryRow(ctx, `SELECT COUNT(*) FROM addresses WHERE id = $1`, address).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Fatal("company address should be gone after force delete")
+		}
+	})
+
+	t.Run("every resource has restore and force routes", func(t *testing.T) {
+		a.t = t
+		for _, p := range []string{
+			"/api/users", "/api/teams", "/api/levels", "/api/countries", "/api/states", "/api/districts",
+			"/api/talukas", "/api/address-types", "/api/contact-types", "/api/verification-statuses",
+			"/api/addresses", "/api/companies", "/api/lots", "/api/contacts", "/api/employees",
+			"/api/identity-verifications", "/api/education-verifications", "/api/address-verifications",
+			"/api/pcc-verifications", "/api/employment-verifications", "/api/reference-verifications",
+		} {
+			a.post(p+"/999999/restore", nil).status(http.StatusNotFound)
+			a.delete(p + "/999999/force").status(http.StatusNotFound)
+			a.get(fmt.Sprintf("%s?trashed=only", p)).status(http.StatusOK)
+		}
 	})
 }

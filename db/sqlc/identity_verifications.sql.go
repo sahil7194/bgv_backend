@@ -14,13 +14,18 @@ import (
 const countIdentityVerifications = `-- name: CountIdentityVerifications :one
 SELECT COUNT(*)
 FROM identity_verifications
-WHERE deleted_at IS NULL
-  AND ($1::int IS NULL OR employee_id = $1)
-  AND ($2::int IS NULL OR verification_status_id = $2)
-  AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::int IS NULL OR employee_id = $2)
+  AND ($3::int IS NULL OR verification_status_id = $3)
+  AND ($4::boolean IS NULL OR (initiated_at IS NOT NULL) = $4)
 `
 
 type CountIdentityVerificationsParams struct {
+	Trashed              pgtype.Text `json:"trashed"`
 	EmployeeID           pgtype.Int4 `json:"employee_id"`
 	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 	IsInitiated          pgtype.Bool `json:"is_initiated"`
@@ -28,7 +33,12 @@ type CountIdentityVerificationsParams struct {
 
 // Total rows for the same filters as ListIdentityVerifications (for pagination metadata).
 func (q *Queries) CountIdentityVerifications(ctx context.Context, arg CountIdentityVerificationsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countIdentityVerifications, arg.EmployeeID, arg.VerificationStatusID, arg.IsInitiated)
+	row := q.db.QueryRow(ctx, countIdentityVerifications,
+		arg.Trashed,
+		arg.EmployeeID,
+		arg.VerificationStatusID,
+		arg.IsInitiated,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -124,6 +134,20 @@ WHERE id = $1 AND deleted_at IS NULL
 func (q *Queries) DeleteIdentityVerification(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteIdentityVerification, id)
 	return err
+}
+
+const forceDeleteIdentityVerification = `-- name: ForceDeleteIdentityVerification :execrows
+DELETE FROM identity_verifications
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteIdentityVerification(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteIdentityVerification, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getIdentityVerificationByID = `-- name: GetIdentityVerificationByID :one
@@ -222,15 +246,20 @@ func (q *Queries) GetIdentityVerificationsByEmployee(ctx context.Context, employ
 const listIdentityVerifications = `-- name: ListIdentityVerifications :many
 SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM identity_verifications
-WHERE deleted_at IS NULL
-  AND ($1::int IS NULL OR employee_id = $1)
-  AND ($2::int IS NULL OR verification_status_id = $2)
-  AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::int IS NULL OR employee_id = $2)
+  AND ($3::int IS NULL OR verification_status_id = $3)
+  AND ($4::boolean IS NULL OR (initiated_at IS NOT NULL) = $4)
 ORDER BY created_at DESC, id DESC
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListIdentityVerificationsParams struct {
+	Trashed              pgtype.Text `json:"trashed"`
 	EmployeeID           pgtype.Int4 `json:"employee_id"`
 	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 	IsInitiated          pgtype.Bool `json:"is_initiated"`
@@ -239,8 +268,10 @@ type ListIdentityVerificationsParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListIdentityVerifications(ctx context.Context, arg ListIdentityVerificationsParams) ([]IdentityVerification, error) {
 	rows, err := q.db.Query(ctx, listIdentityVerifications,
+		arg.Trashed,
 		arg.EmployeeID,
 		arg.VerificationStatusID,
 		arg.IsInitiated,
@@ -272,6 +303,22 @@ func (q *Queries) ListIdentityVerifications(ctx context.Context, arg ListIdentit
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreIdentityVerification = `-- name: RestoreIdentityVerification :execrows
+UPDATE identity_verifications
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreIdentityVerification(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreIdentityVerification, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateIdentityVerification = `-- name: UpdateIdentityVerification :one

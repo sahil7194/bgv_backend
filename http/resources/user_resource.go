@@ -15,6 +15,7 @@ type UserResource struct {
 	IsActive    bool    `json:"is_active"`
 	CreatedAt   string  `json:"created_at"`
 	UpdatedAt   string  `json:"updated_at"`
+	DeletedAt   *string `json:"deleted_at"`
 	Team        *IDName `json:"team"`
 	Level       *IDName `json:"level"`
 }
@@ -31,6 +32,7 @@ func NewUserResource(u db.GetUserByIDRow, team *db.Team, level *db.Level) UserRe
 		IsActive:    u.IsActive,
 		CreatedAt:   Timestamp(u.CreatedAt),
 		UpdatedAt:   Timestamp(u.UpdatedAt),
+		DeletedAt:   NullableTimestamp(u.DeletedAt),
 	}
 	if team != nil {
 		res.Team = &IDName{ID: team.ID, Name: team.Name}

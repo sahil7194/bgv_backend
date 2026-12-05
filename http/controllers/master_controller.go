@@ -16,18 +16,21 @@ import (
 // nameStore adapts one "name + is_active" master table (teams, countries,
 // address types, contact types) to MasterController.
 type nameStore struct {
-	create    func(ctx context.Context, q *db.Queries, name string) (resources.MasterResource, error)
-	get       func(ctx context.Context, q *db.Queries, id int32) (resources.MasterResource, error)
-	update    func(ctx context.Context, q *db.Queries, id int32, name pgtype.Text) (resources.MasterResource, error)
-	list      func(ctx context.Context, q *db.Queries, f nameFilter) ([]resources.MasterResource, error)
-	count     func(ctx context.Context, q *db.Queries, f nameFilter) (int64, error)
-	setActive func(ctx context.Context, q *db.Queries, id int32, active bool) error
-	delete    func(ctx context.Context, q *db.Queries, id int32) error
+	create      func(ctx context.Context, q *db.Queries, name string) (resources.MasterResource, error)
+	get         func(ctx context.Context, q *db.Queries, id int32) (resources.MasterResource, error)
+	update      func(ctx context.Context, q *db.Queries, id int32, name pgtype.Text) (resources.MasterResource, error)
+	list        func(ctx context.Context, q *db.Queries, f nameFilter) ([]resources.MasterResource, error)
+	count       func(ctx context.Context, q *db.Queries, f nameFilter) (int64, error)
+	setActive   func(ctx context.Context, q *db.Queries, id int32, active bool) error
+	delete      func(ctx context.Context, q *db.Queries, id int32) error
+	restore     rowsFunc
+	forceDelete rowsFunc
 }
 
 type nameFilter struct {
 	Search   pgtype.Text
 	IsActive pgtype.Bool
+	Trashed  pgtype.Text
 	Limit    int32
 	Offset   int32
 }
@@ -45,10 +48,10 @@ func newMasterController(pool *pgxpool.Pool, q *db.Queries, singular, plural str
 	return &MasterController{base: newBase(pool, q), singular: singular, plural: plural, maxNameLen: maxNameLen, store: store}
 }
 
-// Index GET /api/{plural}?search=&is_active=&page=&per_page=
+// Index GET /api/{plural}?search=&is_active=&trashed=&page=&per_page=
 func (c *MasterController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
-	f := nameFilter{Search: lq.Text("search"), IsActive: lq.Bool("is_active"), Limit: lq.Limit(), Offset: lq.Offset()}
+	f := nameFilter{Search: lq.Text("search"), IsActive: lq.Bool("is_active"), Trashed: lq.Trashed(), Limit: lq.Limit(), Offset: lq.Offset()}
 	if lq.Invalid(w) {
 		return
 	}
@@ -155,4 +158,30 @@ func (c *MasterController) Destroy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	utils.Success(w, http.StatusOK, c.singular+" deleted successfully", nil)
+}
+
+// Restore POST /api/{plural}/{id}/restore
+func (c *MasterController) Restore(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok || !c.restoreRow(w, r, c.singular, id, c.store.restore, c.live) {
+		return
+	}
+	res, err := c.store.get(r.Context(), c.q, id)
+	if err != nil {
+		writeDBError(w, "restore "+c.singular, err)
+		return
+	}
+	utils.Success(w, http.StatusOK, c.singular+" restored successfully", res)
+}
+
+// ForceDelete DELETE /api/{plural}/{id}/force
+func (c *MasterController) ForceDelete(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		c.forceDeleteRow(w, r, c.singular, id, c.store.forceDelete, c.live)
+	}
+}
+
+func (c *MasterController) live(ctx context.Context, id int32) error {
+	_, err := c.store.get(ctx, c.q, id)
+	return err
 }

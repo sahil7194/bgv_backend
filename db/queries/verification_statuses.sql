@@ -20,9 +20,14 @@ WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListVerificationStatuses :many
 -- Paginated list. All filters are optional (pass NULL to skip).
+-- trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 SELECT *
 FROM verification_statuses
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('search')::text IS NULL
        OR title ILIKE '%' || sqlc.narg('search') || '%'
        OR description ILIKE '%' || sqlc.narg('search') || '%')
@@ -35,7 +40,11 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListVerificationStatuses (for pagination metadata).
 SELECT COUNT(*)
 FROM verification_statuses
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('search')::text IS NULL
        OR title ILIKE '%' || sqlc.narg('search') || '%'
        OR description ILIKE '%' || sqlc.narg('search') || '%')
@@ -84,3 +93,21 @@ FROM verification_statuses
 WHERE deleted_at IS NULL
 GROUP BY type
 ORDER BY verification_statuses_count DESC, type;
+
+-- name: GetVerificationStatusByIDWithTrashed :one
+-- Includes soft-deleted rows: for nested relations and trash actions.
+SELECT *
+FROM verification_statuses
+WHERE id = $1;
+
+-- name: RestoreVerificationStatus :execrows
+-- Undo a soft delete. 0 rows: no soft-deleted row with this id.
+UPDATE verification_statuses
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL;
+
+-- name: ForceDeleteVerificationStatus :execrows
+-- Permanent delete, only for a row that is already soft-deleted.
+DELETE FROM verification_statuses
+WHERE id = $1 AND deleted_at IS NOT NULL;

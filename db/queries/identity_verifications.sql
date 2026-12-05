@@ -20,9 +20,14 @@ WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListIdentityVerifications :many
 -- Paginated list. All filters are optional (pass NULL to skip).
+-- trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 SELECT *
 FROM identity_verifications
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('employee_id')::int IS NULL OR employee_id = sqlc.narg('employee_id'))
   AND (sqlc.narg('verification_status_id')::int IS NULL OR verification_status_id = sqlc.narg('verification_status_id'))
   AND (sqlc.narg('is_initiated')::boolean IS NULL OR (initiated_at IS NOT NULL) = sqlc.narg('is_initiated'))
@@ -33,7 +38,11 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListIdentityVerifications (for pagination metadata).
 SELECT COUNT(*)
 FROM identity_verifications
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('employee_id')::int IS NULL OR employee_id = sqlc.narg('employee_id'))
   AND (sqlc.narg('verification_status_id')::int IS NULL OR verification_status_id = sqlc.narg('verification_status_id'))
   AND (sqlc.narg('is_initiated')::boolean IS NULL OR (initiated_at IS NOT NULL) = sqlc.narg('is_initiated'));
@@ -80,3 +89,15 @@ SELECT *
 FROM identity_verifications
 WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC;
+
+-- name: RestoreIdentityVerification :execrows
+-- Undo a soft delete. 0 rows: no soft-deleted row with this id.
+UPDATE identity_verifications
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL;
+
+-- name: ForceDeleteIdentityVerification :execrows
+-- Permanent delete, only for a row that is already soft-deleted.
+DELETE FROM identity_verifications
+WHERE id = $1 AND deleted_at IS NOT NULL;

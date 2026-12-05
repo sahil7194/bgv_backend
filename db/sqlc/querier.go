@@ -205,22 +205,76 @@ type Querier interface {
 	DeleteUser(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteVerificationStatus(ctx context.Context, id int32) error
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteAddress(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteAddressType(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteAddressVerification(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteCompany(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteContact(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteContactType(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteCountry(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteDistrict(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteEducationVerification(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteEmployee(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteEmploymentVerification(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteIdentityVerification(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteLevel(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteLot(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeletePccVerification(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteReferenceVerification(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteState(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteTaluka(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteTeam(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteUser(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteVerificationStatus(ctx context.Context, id int32) (int64, error)
 	GetAddressByID(ctx context.Context, id int32) (Address, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetAddressByIDWithTrashed(ctx context.Context, id int32) (Address, error)
 	GetAddressStats(ctx context.Context) (GetAddressStatsRow, error)
 	GetAddressTypeByID(ctx context.Context, id int32) (AddressType, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetAddressTypeByIDWithTrashed(ctx context.Context, id int32) (AddressType, error)
 	GetAddressTypeStats(ctx context.Context) (GetAddressTypeStatsRow, error)
 	GetAddressVerificationByID(ctx context.Context, id int32) (AddressVerification, error)
 	GetAddressVerificationStats(ctx context.Context) (GetAddressVerificationStatsRow, error)
 	GetAddressVerificationsByEmployee(ctx context.Context, employeeID int32) ([]AddressVerification, error)
 	GetCompanyByID(ctx context.Context, id int32) (Company, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetCompanyByIDWithTrashed(ctx context.Context, id int32) (Company, error)
 	GetCompanyStats(ctx context.Context) (GetCompanyStatsRow, error)
 	GetContactByID(ctx context.Context, id int32) (Contact, error)
 	GetContactStats(ctx context.Context) (GetContactStatsRow, error)
 	GetContactTypeByID(ctx context.Context, id int32) (ContactType, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetContactTypeByIDWithTrashed(ctx context.Context, id int32) (ContactType, error)
 	GetContactTypeStats(ctx context.Context) (GetContactTypeStatsRow, error)
 	GetCountryByID(ctx context.Context, id int32) (Country, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetCountryByIDWithTrashed(ctx context.Context, id int32) (Country, error)
 	GetCountryStats(ctx context.Context) (GetCountryStatsRow, error)
 	GetDistrictByID(ctx context.Context, id int32) (District, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetDistrictByIDWithTrashed(ctx context.Context, id int32) (District, error)
 	GetDistrictStats(ctx context.Context) (GetDistrictStatsRow, error)
 	GetEducationVerificationByID(ctx context.Context, id int32) (EducationVerification, error)
 	GetEducationVerificationStats(ctx context.Context) (GetEducationVerificationStatsRow, error)
@@ -228,6 +282,8 @@ type Querier interface {
 	GetEmployeeByEmail(ctx context.Context, email string) (GetEmployeeByEmailRow, error)
 	GetEmployeeByEmailForAuth(ctx context.Context, email string) (GetEmployeeByEmailForAuthRow, error)
 	GetEmployeeByID(ctx context.Context, id int32) (GetEmployeeByIDRow, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetEmployeeByIDWithTrashed(ctx context.Context, id int32) (GetEmployeeByIDWithTrashedRow, error)
 	GetEmployeeStats(ctx context.Context) (GetEmployeeStatsRow, error)
 	GetEmploymentVerificationByID(ctx context.Context, id int32) (EmploymentVerification, error)
 	GetEmploymentVerificationStats(ctx context.Context) (GetEmploymentVerificationStatsRow, error)
@@ -236,8 +292,12 @@ type Querier interface {
 	GetIdentityVerificationStats(ctx context.Context) (GetIdentityVerificationStatsRow, error)
 	GetIdentityVerificationsByEmployee(ctx context.Context, employeeID int32) ([]IdentityVerification, error)
 	GetLevelByID(ctx context.Context, id int32) (Level, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetLevelByIDWithTrashed(ctx context.Context, id int32) (Level, error)
 	GetLevelStats(ctx context.Context) (GetLevelStatsRow, error)
 	GetLotByID(ctx context.Context, id int32) (Lot, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetLotByIDWithTrashed(ctx context.Context, id int32) (Lot, error)
 	GetLotStats(ctx context.Context) (GetLotStatsRow, error)
 	GetPasswordResetByID(ctx context.Context, id int32) (PasswordReset, error)
 	GetPasswordResetStats(ctx context.Context) (GetPasswordResetStatsRow, error)
@@ -248,10 +308,16 @@ type Querier interface {
 	GetReferenceVerificationStats(ctx context.Context) (GetReferenceVerificationStatsRow, error)
 	GetReferenceVerificationsByEmployee(ctx context.Context, employeeID int32) ([]ReferenceVerification, error)
 	GetStateByID(ctx context.Context, id int32) (State, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetStateByIDWithTrashed(ctx context.Context, id int32) (State, error)
 	GetStateStats(ctx context.Context) (GetStateStatsRow, error)
 	GetTalukaByID(ctx context.Context, id int32) (Taluka, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetTalukaByIDWithTrashed(ctx context.Context, id int32) (Taluka, error)
 	GetTalukaStats(ctx context.Context) (GetTalukaStatsRow, error)
 	GetTeamByID(ctx context.Context, id int32) (Team, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetTeamByIDWithTrashed(ctx context.Context, id int32) (Team, error)
 	GetTeamStats(ctx context.Context) (GetTeamStatsRow, error)
 	GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error)
 	GetUserByEmailForAuth(ctx context.Context, email string) (GetUserByEmailForAuthRow, error)
@@ -260,55 +326,120 @@ type Querier interface {
 	// Only returns a token that is unused and not expired.
 	GetValidPasswordResetByToken(ctx context.Context, token string) (PasswordReset, error)
 	GetVerificationStatusByID(ctx context.Context, id int32) (VerificationStatus, error)
+	// Includes soft-deleted rows: for nested relations and trash actions.
+	GetVerificationStatusByIDWithTrashed(ctx context.Context, id int32) (VerificationStatus, error)
 	GetVerificationStatusStats(ctx context.Context) (GetVerificationStatusStatsRow, error)
 	// Mark every open token for an email as used (e.g. before issuing a new one).
 	InvalidatePasswordResetsByEmail(ctx context.Context, email string) error
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListAddressTypes(ctx context.Context, arg ListAddressTypesParams) ([]AddressType, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListAddressVerifications(ctx context.Context, arg ListAddressVerificationsParams) ([]AddressVerification, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListAddresses(ctx context.Context, arg ListAddressesParams) ([]Address, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListCompanies(ctx context.Context, arg ListCompaniesParams) ([]Company, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListContactTypes(ctx context.Context, arg ListContactTypesParams) ([]ContactType, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListContacts(ctx context.Context, arg ListContactsParams) ([]Contact, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListCountries(ctx context.Context, arg ListCountriesParams) ([]Country, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListDistricts(ctx context.Context, arg ListDistrictsParams) ([]District, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListEducationVerifications(ctx context.Context, arg ListEducationVerificationsParams) ([]EducationVerification, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListEmployees(ctx context.Context, arg ListEmployeesParams) ([]ListEmployeesRow, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListEmploymentVerifications(ctx context.Context, arg ListEmploymentVerificationsParams) ([]EmploymentVerification, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListIdentityVerifications(ctx context.Context, arg ListIdentityVerificationsParams) ([]IdentityVerification, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListLevels(ctx context.Context, arg ListLevelsParams) ([]Level, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListLots(ctx context.Context, arg ListLotsParams) ([]Lot, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// status: 'pending' | 'used' | 'expired'
 	ListPasswordResets(ctx context.Context, arg ListPasswordResetsParams) ([]PasswordReset, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListPccVerifications(ctx context.Context, arg ListPccVerificationsParams) ([]PccVerification, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListReferenceVerifications(ctx context.Context, arg ListReferenceVerificationsParams) ([]ReferenceVerification, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListStates(ctx context.Context, arg ListStatesParams) ([]State, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListTalukas(ctx context.Context, arg ListTalukasParams) ([]Taluka, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListTeams(ctx context.Context, arg ListTeamsParams) ([]Team, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListVerificationStatuses(ctx context.Context, arg ListVerificationStatusesParams) ([]VerificationStatus, error)
 	MarkPasswordResetUsed(ctx context.Context, token string) error
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreAddress(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreAddressType(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreAddressVerification(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreCompany(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreContact(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreContactType(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreCountry(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreDistrict(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreEducationVerification(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreEmployee(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreEmploymentVerification(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreIdentityVerification(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreLevel(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreLot(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestorePccVerification(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreReferenceVerification(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreState(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreTaluka(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreTeam(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreUser(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreVerificationStatus(ctx context.Context, id int32) (int64, error)
 	// Soft delete (false) / restore (true).
 	SetAddressActive(ctx context.Context, arg SetAddressActiveParams) error
 	// Soft delete (false) / restore (true).

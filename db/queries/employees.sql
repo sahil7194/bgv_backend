@@ -16,18 +16,23 @@ INSERT INTO employees (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
-RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at;
+RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at;
 
 -- name: GetEmployeeByID :one
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
 FROM employees
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListEmployees :many
 -- Paginated list. All filters are optional (pass NULL to skip).
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
+-- trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
 FROM employees
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('search')::text IS NULL
        OR first_name ILIKE '%' || sqlc.narg('search') || '%'
        OR last_name ILIKE '%' || sqlc.narg('search') || '%'
@@ -43,7 +48,11 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListEmployees (for pagination metadata).
 SELECT COUNT(*)
 FROM employees
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('search')::text IS NULL
        OR first_name ILIKE '%' || sqlc.narg('search') || '%'
        OR last_name ILIKE '%' || sqlc.narg('search') || '%'
@@ -66,7 +75,7 @@ SET first_name = COALESCE(sqlc.narg('first_name'), first_name),
     lot_id = COALESCE(sqlc.narg('lot_id'), lot_id),
     updated_at = NOW()
 WHERE id = sqlc.arg('id') AND deleted_at IS NULL
-RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at;
+RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at;
 
 -- name: SetEmployeeActive :exec
 -- Soft delete (false) / restore (true).
@@ -111,7 +120,7 @@ ORDER BY employees_count DESC, p.name;
 
 -- name: GetEmployeeByEmail :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       company_id, lot_id, is_active, created_at, updated_at
+       company_id, lot_id, is_active, created_at, updated_at, deleted_at
 FROM employees
 WHERE email = $1 AND deleted_at IS NULL;
 
@@ -125,3 +134,21 @@ UPDATE employees
 SET password = $2,
     updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: GetEmployeeByIDWithTrashed :one
+-- Includes soft-deleted rows: for nested relations and trash actions.
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
+FROM employees
+WHERE id = $1;
+
+-- name: RestoreEmployee :execrows
+-- Undo a soft delete. 0 rows: no soft-deleted row with this id.
+UPDATE employees
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL;
+
+-- name: ForceDeleteEmployee :execrows
+-- Permanent delete, only for a row that is already soft-deleted.
+DELETE FROM employees
+WHERE id = $1 AND deleted_at IS NOT NULL;

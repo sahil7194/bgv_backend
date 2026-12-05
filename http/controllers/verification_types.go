@@ -32,6 +32,8 @@ func NewIdentityVerificationController(pool *pgxpool.Pool, q *db.Queries) *Verif
 		delete: func(ctx context.Context, q *db.Queries, id int32) error {
 			return q.DeleteIdentityVerification(ctx, id)
 		},
+		restore:     (*db.Queries).RestoreIdentityVerification,
+		forceDelete: (*db.Queries).ForceDeleteIdentityVerification,
 	})
 }
 
@@ -59,6 +61,8 @@ func NewEducationVerificationController(pool *pgxpool.Pool, q *db.Queries) *Veri
 		delete: func(ctx context.Context, q *db.Queries, id int32) error {
 			return q.DeleteEducationVerification(ctx, id)
 		},
+		restore:     (*db.Queries).RestoreEducationVerification,
+		forceDelete: (*db.Queries).ForceDeleteEducationVerification,
 	})
 }
 
@@ -86,6 +90,8 @@ func NewAddressVerificationController(pool *pgxpool.Pool, q *db.Queries) *Verifi
 		delete: func(ctx context.Context, q *db.Queries, id int32) error {
 			return q.DeleteAddressVerification(ctx, id)
 		},
+		restore:     (*db.Queries).RestoreAddressVerification,
+		forceDelete: (*db.Queries).ForceDeleteAddressVerification,
 	})
 }
 
@@ -113,6 +119,8 @@ func NewPccVerificationController(pool *pgxpool.Pool, q *db.Queries) *Verificati
 		delete: func(ctx context.Context, q *db.Queries, id int32) error {
 			return q.DeletePccVerification(ctx, id)
 		},
+		restore:     (*db.Queries).RestorePccVerification,
+		forceDelete: (*db.Queries).ForceDeletePccVerification,
 	})
 }
 
@@ -140,6 +148,8 @@ func NewEmploymentVerificationController(pool *pgxpool.Pool, q *db.Queries) *Ver
 		delete: func(ctx context.Context, q *db.Queries, id int32) error {
 			return q.DeleteEmploymentVerification(ctx, id)
 		},
+		restore:     (*db.Queries).RestoreEmploymentVerification,
+		forceDelete: (*db.Queries).ForceDeleteEmploymentVerification,
 	})
 }
 
@@ -167,5 +177,7 @@ func NewReferenceVerificationController(pool *pgxpool.Pool, q *db.Queries) *Veri
 		delete: func(ctx context.Context, q *db.Queries, id int32) error {
 			return q.DeleteReferenceVerification(ctx, id)
 		},
+		restore:     (*db.Queries).RestoreReferenceVerification,
+		forceDelete: (*db.Queries).ForceDeleteReferenceVerification,
 	})
 }

@@ -15,12 +15,14 @@ import (
 
 // verificationStore adapts one verification table, expressed in IdentityVerification types.
 type verificationStore struct {
-	create func(ctx context.Context, q *db.Queries, p db.CreateIdentityVerificationParams) (db.IdentityVerification, error)
-	get    func(ctx context.Context, q *db.Queries, id int32) (db.IdentityVerification, error)
-	update func(ctx context.Context, q *db.Queries, p db.UpdateIdentityVerificationParams) (db.IdentityVerification, error)
-	list   func(ctx context.Context, q *db.Queries, p db.ListIdentityVerificationsParams) ([]db.IdentityVerification, error)
-	count  func(ctx context.Context, q *db.Queries, p db.CountIdentityVerificationsParams) (int64, error)
-	delete func(ctx context.Context, q *db.Queries, id int32) error
+	create      func(ctx context.Context, q *db.Queries, p db.CreateIdentityVerificationParams) (db.IdentityVerification, error)
+	get         func(ctx context.Context, q *db.Queries, id int32) (db.IdentityVerification, error)
+	update      func(ctx context.Context, q *db.Queries, p db.UpdateIdentityVerificationParams) (db.IdentityVerification, error)
+	list        func(ctx context.Context, q *db.Queries, p db.ListIdentityVerificationsParams) ([]db.IdentityVerification, error)
+	count       func(ctx context.Context, q *db.Queries, p db.CountIdentityVerificationsParams) (int64, error)
+	delete      func(ctx context.Context, q *db.Queries, id int32) error
+	restore     rowsFunc
+	forceDelete rowsFunc
 }
 
 // VerificationController serves CRUD for every *-verifications resource.
@@ -73,13 +75,14 @@ func optTimestamp(s *string) pgtype.Timestamp {
 	return pgtype.Timestamp{Time: t, Valid: true}
 }
 
-// Index GET /api/{type}-verifications?employee_id=&verification_status_id=&is_initiated=&page=&per_page=
+// Index GET /api/{type}-verifications?employee_id=&verification_status_id=&is_initiated=&trashed=&page=&per_page=
 func (c *VerificationController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
 	p := db.ListIdentityVerificationsParams{
 		EmployeeID:           lq.Int4("employee_id"),
 		VerificationStatusID: lq.Int4("verification_status_id"),
 		IsInitiated:          lq.Bool("is_initiated"),
+		Trashed:              lq.Trashed(),
 		Limit:                lq.Limit(),
 		Offset:               lq.Offset(),
 	}
@@ -92,7 +95,7 @@ func (c *VerificationController) Index(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	total, err := c.store.count(r.Context(), c.q, db.CountIdentityVerificationsParams{
-		EmployeeID: p.EmployeeID, VerificationStatusID: p.VerificationStatusID, IsInitiated: p.IsInitiated,
+		EmployeeID: p.EmployeeID, VerificationStatusID: p.VerificationStatusID, IsInitiated: p.IsInitiated, Trashed: p.Trashed,
 	})
 	if err != nil {
 		serverError(w, "count "+c.plural, err)
@@ -183,4 +186,30 @@ func (c *VerificationController) Destroy(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	utils.Success(w, http.StatusOK, c.singular+" deleted successfully", nil)
+}
+
+// Restore POST /api/{type}-verifications/{id}/restore
+func (c *VerificationController) Restore(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok || !c.restoreRow(w, r, c.singular, id, c.store.restore, c.live) {
+		return
+	}
+	v, err := c.store.get(r.Context(), c.q, id)
+	if err != nil {
+		writeDBError(w, "restore "+c.singular, err)
+		return
+	}
+	c.respond(w, r, http.StatusOK, c.singular+" restored successfully", v)
+}
+
+// ForceDelete DELETE /api/{type}-verifications/{id}/force
+func (c *VerificationController) ForceDelete(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		c.forceDeleteRow(w, r, c.singular, id, c.store.forceDelete, c.live)
+	}
+}
+
+func (c *VerificationController) live(ctx context.Context, id int32) error {
+	_, err := c.store.get(ctx, c.q, id)
+	return err
 }

@@ -17,20 +17,22 @@ type IDName struct {
 
 // MasterResource is the shape of simple master tables (teams, countries, ...).
 type MasterResource struct {
-	ID        int32  `json:"id"`
-	Name      string `json:"name"`
-	IsActive  bool   `json:"is_active"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	ID        int32   `json:"id"`
+	Name      string  `json:"name"`
+	IsActive  bool    `json:"is_active"`
+	CreatedAt string  `json:"created_at"`
+	UpdatedAt string  `json:"updated_at"`
+	DeletedAt *string `json:"deleted_at"`
 }
 
-func NewMasterResource(id int32, name string, isActive bool, createdAt, updatedAt pgtype.Timestamp) MasterResource {
+func NewMasterResource(id int32, name string, isActive bool, createdAt, updatedAt, deletedAt pgtype.Timestamp) MasterResource {
 	return MasterResource{
 		ID:        id,
 		Name:      name,
 		IsActive:  isActive,
 		CreatedAt: Timestamp(createdAt),
 		UpdatedAt: Timestamp(updatedAt),
+		DeletedAt: NullableTimestamp(deletedAt),
 	}
 }
 

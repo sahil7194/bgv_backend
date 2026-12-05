@@ -14,13 +14,18 @@ import (
 const countPccVerifications = `-- name: CountPccVerifications :one
 SELECT COUNT(*)
 FROM pcc_verifications
-WHERE deleted_at IS NULL
-  AND ($1::int IS NULL OR employee_id = $1)
-  AND ($2::int IS NULL OR verification_status_id = $2)
-  AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::int IS NULL OR employee_id = $2)
+  AND ($3::int IS NULL OR verification_status_id = $3)
+  AND ($4::boolean IS NULL OR (initiated_at IS NOT NULL) = $4)
 `
 
 type CountPccVerificationsParams struct {
+	Trashed              pgtype.Text `json:"trashed"`
 	EmployeeID           pgtype.Int4 `json:"employee_id"`
 	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 	IsInitiated          pgtype.Bool `json:"is_initiated"`
@@ -28,7 +33,12 @@ type CountPccVerificationsParams struct {
 
 // Total rows for the same filters as ListPccVerifications (for pagination metadata).
 func (q *Queries) CountPccVerifications(ctx context.Context, arg CountPccVerificationsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countPccVerifications, arg.EmployeeID, arg.VerificationStatusID, arg.IsInitiated)
+	row := q.db.QueryRow(ctx, countPccVerifications,
+		arg.Trashed,
+		arg.EmployeeID,
+		arg.VerificationStatusID,
+		arg.IsInitiated,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -124,6 +134,20 @@ WHERE id = $1 AND deleted_at IS NULL
 func (q *Queries) DeletePccVerification(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deletePccVerification, id)
 	return err
+}
+
+const forceDeletePccVerification = `-- name: ForceDeletePccVerification :execrows
+DELETE FROM pcc_verifications
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeletePccVerification(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeletePccVerification, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getPccVerificationByID = `-- name: GetPccVerificationByID :one
@@ -222,15 +246,20 @@ func (q *Queries) GetPccVerificationsByEmployee(ctx context.Context, employeeID 
 const listPccVerifications = `-- name: ListPccVerifications :many
 SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM pcc_verifications
-WHERE deleted_at IS NULL
-  AND ($1::int IS NULL OR employee_id = $1)
-  AND ($2::int IS NULL OR verification_status_id = $2)
-  AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::int IS NULL OR employee_id = $2)
+  AND ($3::int IS NULL OR verification_status_id = $3)
+  AND ($4::boolean IS NULL OR (initiated_at IS NOT NULL) = $4)
 ORDER BY created_at DESC, id DESC
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListPccVerificationsParams struct {
+	Trashed              pgtype.Text `json:"trashed"`
 	EmployeeID           pgtype.Int4 `json:"employee_id"`
 	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 	IsInitiated          pgtype.Bool `json:"is_initiated"`
@@ -239,8 +268,10 @@ type ListPccVerificationsParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListPccVerifications(ctx context.Context, arg ListPccVerificationsParams) ([]PccVerification, error) {
 	rows, err := q.db.Query(ctx, listPccVerifications,
+		arg.Trashed,
 		arg.EmployeeID,
 		arg.VerificationStatusID,
 		arg.IsInitiated,
@@ -272,6 +303,22 @@ func (q *Queries) ListPccVerifications(ctx context.Context, arg ListPccVerificat
 		return nil, err
 	}
 	return items, nil
+}
+
+const restorePccVerification = `-- name: RestorePccVerification :execrows
+UPDATE pcc_verifications
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestorePccVerification(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restorePccVerification, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updatePccVerification = `-- name: UpdatePccVerification :one

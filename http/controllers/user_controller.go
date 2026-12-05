@@ -51,7 +51,7 @@ func (c *UserController) respond(w http.ResponseWriter, r *http.Request, status 
 	utils.Success(w, status, msg, res)
 }
 
-// Index GET /api/users?search=&team_id=&level_id=&is_active=&page=&per_page=
+// Index GET /api/users?search=&team_id=&level_id=&is_active=&trashed=&page=&per_page=
 func (c *UserController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
 	p := db.ListUsersParams{
@@ -59,6 +59,7 @@ func (c *UserController) Index(w http.ResponseWriter, r *http.Request) {
 		TeamID:   lq.Int4("team_id"),
 		LevelID:  lq.Int4("level_id"),
 		IsActive: lq.Bool("is_active"),
+		Trashed:  lq.Trashed(),
 		Limit:    lq.Limit(),
 		Offset:   lq.Offset(),
 	}
@@ -71,7 +72,7 @@ func (c *UserController) Index(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "list users", err)
 		return
 	}
-	total, err := c.q.CountUsers(r.Context(), db.CountUsersParams{Search: p.Search, TeamID: p.TeamID, LevelID: p.LevelID, IsActive: p.IsActive})
+	total, err := c.q.CountUsers(r.Context(), db.CountUsersParams{Search: p.Search, TeamID: p.TeamID, LevelID: p.LevelID, IsActive: p.IsActive, Trashed: p.Trashed})
 	if err != nil {
 		serverError(w, "count users", err)
 		return
@@ -225,6 +226,27 @@ func (c *UserController) Destroy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	utils.Success(w, http.StatusOK, "user deleted successfully", nil)
+}
+
+// Restore POST /api/users/{id}/restore
+func (c *UserController) Restore(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok || !c.restoreRow(w, r, "user", id, (*db.Queries).RestoreUser, liveCheck(c.q.GetUserByID)) {
+		return
+	}
+	row, err := c.q.GetUserByID(r.Context(), id)
+	if err != nil {
+		writeDBError(w, "restore user", err)
+		return
+	}
+	c.respond(w, r, http.StatusOK, "user restored successfully", row)
+}
+
+// ForceDelete DELETE /api/users/{id}/force
+func (c *UserController) ForceDelete(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		c.forceDeleteRow(w, r, "user", id, (*db.Queries).ForceDeleteUser, liveCheck(c.q.GetUserByID))
+	}
 }
 
 func isCurrentUser(r *http.Request, id int32) bool {

@@ -14,17 +14,22 @@ import (
 const countContacts = `-- name: CountContacts :one
 SELECT COUNT(*)
 FROM contacts
-WHERE deleted_at IS NULL
-  AND ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%'
-       OR email ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR company_id = $2)
-  AND ($3::int IS NULL OR contact_type_id = $3)
-  AND ($4::boolean IS NULL OR is_helpfull = $4)
-  AND ($5::boolean IS NULL OR is_active = $5)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%'
+       OR email ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR company_id = $3)
+  AND ($4::int IS NULL OR contact_type_id = $4)
+  AND ($5::boolean IS NULL OR is_helpfull = $5)
+  AND ($6::boolean IS NULL OR is_active = $6)
 `
 
 type CountContactsParams struct {
+	Trashed       pgtype.Text `json:"trashed"`
 	Search        pgtype.Text `json:"search"`
 	CompanyID     pgtype.Int4 `json:"company_id"`
 	ContactTypeID pgtype.Int4 `json:"contact_type_id"`
@@ -35,6 +40,7 @@ type CountContactsParams struct {
 // Total rows for the same filters as ListContacts (for pagination metadata).
 func (q *Queries) CountContacts(ctx context.Context, arg CountContactsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countContacts,
+		arg.Trashed,
 		arg.Search,
 		arg.CompanyID,
 		arg.ContactTypeID,
@@ -178,6 +184,20 @@ func (q *Queries) DeleteContact(ctx context.Context, id int32) error {
 	return err
 }
 
+const forceDeleteContact = `-- name: ForceDeleteContact :execrows
+DELETE FROM contacts
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteContact(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteContact, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getContactByID = `-- name: GetContactByID :one
 SELECT id, name, email, company_id, contact_type_id, is_helpfull, is_active, created_at, updated_at, deleted_at
 FROM contacts
@@ -243,19 +263,24 @@ func (q *Queries) GetContactStats(ctx context.Context) (GetContactStatsRow, erro
 const listContacts = `-- name: ListContacts :many
 SELECT id, name, email, company_id, contact_type_id, is_helpfull, is_active, created_at, updated_at, deleted_at
 FROM contacts
-WHERE deleted_at IS NULL
-  AND ($1::text IS NULL
-       OR name ILIKE '%' || $1 || '%'
-       OR email ILIKE '%' || $1 || '%')
-  AND ($2::int IS NULL OR company_id = $2)
-  AND ($3::int IS NULL OR contact_type_id = $3)
-  AND ($4::boolean IS NULL OR is_helpfull = $4)
-  AND ($5::boolean IS NULL OR is_active = $5)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR name ILIKE '%' || $2 || '%'
+       OR email ILIKE '%' || $2 || '%')
+  AND ($3::int IS NULL OR company_id = $3)
+  AND ($4::int IS NULL OR contact_type_id = $4)
+  AND ($5::boolean IS NULL OR is_helpfull = $5)
+  AND ($6::boolean IS NULL OR is_active = $6)
 ORDER BY created_at DESC, id DESC
-LIMIT $7 OFFSET $6
+LIMIT $8 OFFSET $7
 `
 
 type ListContactsParams struct {
+	Trashed       pgtype.Text `json:"trashed"`
 	Search        pgtype.Text `json:"search"`
 	CompanyID     pgtype.Int4 `json:"company_id"`
 	ContactTypeID pgtype.Int4 `json:"contact_type_id"`
@@ -266,8 +291,10 @@ type ListContactsParams struct {
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListContacts(ctx context.Context, arg ListContactsParams) ([]Contact, error) {
 	rows, err := q.db.Query(ctx, listContacts,
+		arg.Trashed,
 		arg.Search,
 		arg.CompanyID,
 		arg.ContactTypeID,
@@ -303,6 +330,22 @@ func (q *Queries) ListContacts(ctx context.Context, arg ListContactsParams) ([]C
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreContact = `-- name: RestoreContact :execrows
+UPDATE contacts
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreContact(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreContact, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setContactActive = `-- name: SetContactActive :exec

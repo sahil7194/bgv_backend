@@ -21,9 +21,14 @@ WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListContacts :many
 -- Paginated list. All filters are optional (pass NULL to skip).
+-- trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 SELECT *
 FROM contacts
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('search')::text IS NULL
        OR name ILIKE '%' || sqlc.narg('search') || '%'
        OR email ILIKE '%' || sqlc.narg('search') || '%')
@@ -38,7 +43,11 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListContacts (for pagination metadata).
 SELECT COUNT(*)
 FROM contacts
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('search')::text IS NULL
        OR name ILIKE '%' || sqlc.narg('search') || '%'
        OR email ILIKE '%' || sqlc.narg('search') || '%')
@@ -100,3 +109,15 @@ LEFT JOIN contacts c ON c.contact_type_id = p.id AND c.deleted_at IS NULL
 WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY contacts_count DESC, p.name;
+
+-- name: RestoreContact :execrows
+-- Undo a soft delete. 0 rows: no soft-deleted row with this id.
+UPDATE contacts
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL;
+
+-- name: ForceDeleteContact :execrows
+-- Permanent delete, only for a row that is already soft-deleted.
+DELETE FROM contacts
+WHERE id = $1 AND deleted_at IS NOT NULL;

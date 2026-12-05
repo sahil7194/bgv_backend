@@ -15,6 +15,7 @@ type AddressResource struct {
 	Taluka      *IDName `json:"taluka"`
 	CreatedAt   string  `json:"created_at"`
 	UpdatedAt   string  `json:"updated_at"`
+	DeletedAt   *string `json:"deleted_at"`
 }
 
 // NewAddressResource fills the scalar fields; relations are set by the caller.
@@ -27,5 +28,6 @@ func NewAddressResource(a db.Address) AddressResource {
 		IsActive:  a.IsActive,
 		CreatedAt: Timestamp(a.CreatedAt),
 		UpdatedAt: Timestamp(a.UpdatedAt),
+		DeletedAt: NullableTimestamp(a.DeletedAt),
 	}
 }

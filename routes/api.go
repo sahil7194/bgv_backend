@@ -19,9 +19,12 @@ type crudController interface {
 	Show(http.ResponseWriter, *http.Request)
 	Update(http.ResponseWriter, *http.Request)
 	Destroy(http.ResponseWriter, *http.Request)
+	Restore(http.ResponseWriter, *http.Request)
+	ForceDelete(http.ResponseWriter, *http.Request)
 }
 
-// resource registers the standard authenticated CRUD routes under prefix.
+// resource registers the standard authenticated CRUD routes under prefix,
+// plus restore and permanent delete for soft-deleted records.
 func resource(mux *http.ServeMux, auth func(http.Handler) http.Handler, prefix string, c crudController) {
 	mux.Handle("GET "+prefix, auth(http.HandlerFunc(c.Index)))
 	mux.Handle("POST "+prefix, auth(http.HandlerFunc(c.Store)))
@@ -29,6 +32,8 @@ func resource(mux *http.ServeMux, auth func(http.Handler) http.Handler, prefix s
 	mux.Handle("PUT "+prefix+"/{id}", auth(http.HandlerFunc(c.Update)))
 	mux.Handle("PATCH "+prefix+"/{id}", auth(http.HandlerFunc(c.Update)))
 	mux.Handle("DELETE "+prefix+"/{id}", auth(http.HandlerFunc(c.Destroy)))
+	mux.Handle("POST "+prefix+"/{id}/restore", auth(http.HandlerFunc(c.Restore)))
+	mux.Handle("DELETE "+prefix+"/{id}/force", auth(http.HandlerFunc(c.ForceDelete)))
 }
 
 func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {

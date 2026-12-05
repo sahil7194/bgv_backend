@@ -14,18 +14,23 @@ import (
 const countUsers = `-- name: CountUsers :one
 SELECT COUNT(*)
 FROM users
-WHERE deleted_at IS NULL
-  AND ($1::text IS NULL
-       OR first_name ILIKE '%' || $1 || '%'
-       OR last_name  ILIKE '%' || $1 || '%'
-       OR email      ILIKE '%' || $1 || '%'
-       OR mobile     ILIKE '%' || $1 || '%')
-  AND ($2::int   IS NULL OR team_id   = $2)
-  AND ($3::int  IS NULL OR level_id  = $3)
-  AND ($4::boolean IS NULL OR is_active = $4)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR first_name ILIKE '%' || $2 || '%'
+       OR last_name  ILIKE '%' || $2 || '%'
+       OR email      ILIKE '%' || $2 || '%'
+       OR mobile     ILIKE '%' || $2 || '%')
+  AND ($3::int   IS NULL OR team_id   = $3)
+  AND ($4::int  IS NULL OR level_id  = $4)
+  AND ($5::boolean IS NULL OR is_active = $5)
 `
 
 type CountUsersParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	TeamID   pgtype.Int4 `json:"team_id"`
 	LevelID  pgtype.Int4 `json:"level_id"`
@@ -35,6 +40,7 @@ type CountUsersParams struct {
 // Total rows for the same filters as ListUsers (for pagination metadata).
 func (q *Queries) CountUsers(ctx context.Context, arg CountUsersParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countUsers,
+		arg.Trashed,
 		arg.Search,
 		arg.TeamID,
 		arg.LevelID,
@@ -96,7 +102,7 @@ INSERT INTO users (
     $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
 RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile,
-          is_active, team_id, level_id, created_at, updated_at
+          is_active, team_id, level_id, created_at, updated_at, deleted_at
 `
 
 type CreateUserParams struct {
@@ -124,6 +130,7 @@ type CreateUserRow struct {
 	LevelID     pgtype.Int4      `json:"level_id"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 // ==========================================
@@ -156,6 +163,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 		&i.LevelID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -173,9 +181,23 @@ func (q *Queries) DeleteUser(ctx context.Context, id int32) error {
 	return err
 }
 
+const forceDeleteUser = `-- name: ForceDeleteUser :execrows
+DELETE FROM users
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanent delete, only for a row that is already soft-deleted.
+func (q *Queries) ForceDeleteUser(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, forceDeleteUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       is_active, team_id, level_id, created_at, updated_at
+       is_active, team_id, level_id, created_at, updated_at, deleted_at
 FROM users
 WHERE email = $1 AND deleted_at IS NULL
 `
@@ -193,6 +215,7 @@ type GetUserByEmailRow struct {
 	LevelID     pgtype.Int4      `json:"level_id"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error) {
@@ -211,6 +234,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEm
 		&i.LevelID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -242,7 +266,7 @@ func (q *Queries) GetUserByEmailForAuth(ctx context.Context, email string) (GetU
 
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       is_active, team_id, level_id, created_at, updated_at
+       is_active, team_id, level_id, created_at, updated_at, deleted_at
 FROM users
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -260,6 +284,7 @@ type GetUserByIDRow struct {
 	LevelID     pgtype.Int4      `json:"level_id"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 func (q *Queries) GetUserByID(ctx context.Context, id int32) (GetUserByIDRow, error) {
@@ -278,6 +303,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id int32) (GetUserByIDRow, er
 		&i.LevelID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -319,22 +345,27 @@ func (q *Queries) GetUserStats(ctx context.Context) (GetUserStatsRow, error) {
 
 const listUsers = `-- name: ListUsers :many
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       is_active, team_id, level_id, created_at, updated_at
+       is_active, team_id, level_id, created_at, updated_at, deleted_at
 FROM users
-WHERE deleted_at IS NULL
-  AND ($1::text IS NULL
-       OR first_name ILIKE '%' || $1 || '%'
-       OR last_name  ILIKE '%' || $1 || '%'
-       OR email      ILIKE '%' || $1 || '%'
-       OR mobile     ILIKE '%' || $1 || '%')
-  AND ($2::int   IS NULL OR team_id   = $2)
-  AND ($3::int  IS NULL OR level_id  = $3)
-  AND ($4::boolean IS NULL OR is_active = $4)
+WHERE CASE $1::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
+  AND ($2::text IS NULL
+       OR first_name ILIKE '%' || $2 || '%'
+       OR last_name  ILIKE '%' || $2 || '%'
+       OR email      ILIKE '%' || $2 || '%'
+       OR mobile     ILIKE '%' || $2 || '%')
+  AND ($3::int   IS NULL OR team_id   = $3)
+  AND ($4::int  IS NULL OR level_id  = $4)
+  AND ($5::boolean IS NULL OR is_active = $5)
 ORDER BY created_at DESC, id DESC
-LIMIT $6 OFFSET $5
+LIMIT $7 OFFSET $6
 `
 
 type ListUsersParams struct {
+	Trashed  pgtype.Text `json:"trashed"`
 	Search   pgtype.Text `json:"search"`
 	TeamID   pgtype.Int4 `json:"team_id"`
 	LevelID  pgtype.Int4 `json:"level_id"`
@@ -356,11 +387,14 @@ type ListUsersRow struct {
 	LevelID     pgtype.Int4      `json:"level_id"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
+// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
 	rows, err := q.db.Query(ctx, listUsers,
+		arg.Trashed,
 		arg.Search,
 		arg.TeamID,
 		arg.LevelID,
@@ -388,6 +422,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 			&i.LevelID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -397,6 +432,22 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreUser = `-- name: RestoreUser :execrows
+UPDATE users
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+func (q *Queries) RestoreUser(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setUserActive = `-- name: SetUserActive :exec
@@ -430,7 +481,7 @@ SET first_name    = COALESCE($1, first_name),
     updated_at    = NOW()
 WHERE id = $9 AND deleted_at IS NULL
 RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile,
-          is_active, team_id, level_id, created_at, updated_at
+          is_active, team_id, level_id, created_at, updated_at, deleted_at
 `
 
 type UpdateUserParams struct {
@@ -458,6 +509,7 @@ type UpdateUserRow struct {
 	LevelID     pgtype.Int4      `json:"level_id"`
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
 // Partial update: NULL params keep the existing value.
@@ -487,6 +539,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (UpdateU
 		&i.LevelID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

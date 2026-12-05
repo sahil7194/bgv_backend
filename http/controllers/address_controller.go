@@ -149,7 +149,7 @@ func (c *AddressController) respond(w http.ResponseWriter, r *http.Request, stat
 
 // ---------- handlers ----------
 
-// Index GET /api/addresses?search=&address_type_id=&country_id=&state_id=&district_id=&taluka_id=&is_active=
+// Index GET /api/addresses?search=&address_type_id=&country_id=&state_id=&district_id=&taluka_id=&is_active=&trashed=
 func (c *AddressController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
 	p := db.ListAddressesParams{
@@ -160,6 +160,7 @@ func (c *AddressController) Index(w http.ResponseWriter, r *http.Request) {
 		DistrictID:    lq.Int4("district_id"),
 		TalukaID:      lq.Int4("taluka_id"),
 		IsActive:      lq.Bool("is_active"),
+		Trashed:       lq.Trashed(),
 		Limit:         lq.Limit(),
 		Offset:        lq.Offset(),
 	}
@@ -174,7 +175,7 @@ func (c *AddressController) Index(w http.ResponseWriter, r *http.Request) {
 	}
 	total, err := c.q.CountAddresses(r.Context(), db.CountAddressesParams{
 		Search: p.Search, AddressTypeID: p.AddressTypeID, CountryID: p.CountryID, StateID: p.StateID,
-		DistrictID: p.DistrictID, TalukaID: p.TalukaID, IsActive: p.IsActive,
+		DistrictID: p.DistrictID, TalukaID: p.TalukaID, IsActive: p.IsActive, Trashed: p.Trashed,
 	})
 	if err != nil {
 		serverError(w, "count addresses", err)
@@ -265,4 +266,25 @@ func (c *AddressController) Destroy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	utils.Success(w, http.StatusOK, "address deleted successfully", nil)
+}
+
+// Restore POST /api/addresses/{id}/restore
+func (c *AddressController) Restore(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok || !c.restoreRow(w, r, "address", id, (*db.Queries).RestoreAddress, liveCheck(c.q.GetAddressByID)) {
+		return
+	}
+	row, err := c.q.GetAddressByID(r.Context(), id)
+	if err != nil {
+		writeDBError(w, "restore address", err)
+		return
+	}
+	c.respond(w, r, http.StatusOK, "address restored successfully", row)
+}
+
+// ForceDelete DELETE /api/addresses/{id}/force
+func (c *AddressController) ForceDelete(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		c.forceDeleteRow(w, r, "address", id, (*db.Queries).ForceDeleteAddress, liveCheck(c.q.GetAddressByID))
+	}
 }

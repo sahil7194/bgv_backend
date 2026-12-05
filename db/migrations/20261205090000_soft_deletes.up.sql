@@ -34,7 +34,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS employees_email_key ON employees (email) WHERE
 -- Foreign keys only see hard deletes. These two triggers give soft deletes the
 -- same rules, raising the same foreign_key_violation (23503) error:
 --   * a row cannot be soft-deleted while live rows still reference it;
---   * a live row cannot point at a soft-deleted row.
+--   * a live row (including one being restored) cannot point at a soft-deleted row.
 -- Both read the table's single-column foreign keys from pg_constraint, so a new
 -- foreign key is covered without changing them.
 
@@ -91,7 +91,9 @@ BEGIN
     LOOP
         new_val := to_jsonb(NEW) ->> fk.col;
         CONTINUE WHEN new_val IS NULL;
-        CONTINUE WHEN TG_OP = 'UPDATE' AND new_val IS NOT DISTINCT FROM (to_jsonb(OLD) ->> fk.col);
+        -- On a plain update only changed columns are checked; a restore checks them all.
+        CONTINUE WHEN TG_OP = 'UPDATE' AND OLD.deleted_at IS NULL
+                      AND new_val IS NOT DISTINCT FROM (to_jsonb(OLD) ->> fk.col);
 
         EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s WHERE id = $1::int AND deleted_at IS NULL)', fk.parent)
             INTO live USING new_val;

@@ -18,17 +18,17 @@ INSERT INTO users (
     $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
 RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile,
-          is_active, team_id, level_id, created_at, updated_at;
+          is_active, team_id, level_id, created_at, updated_at, deleted_at;
 
 -- name: GetUserByID :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       is_active, team_id, level_id, created_at, updated_at
+       is_active, team_id, level_id, created_at, updated_at, deleted_at
 FROM users
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetUserByEmail :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       is_active, team_id, level_id, created_at, updated_at
+       is_active, team_id, level_id, created_at, updated_at, deleted_at
 FROM users
 WHERE email = $1 AND deleted_at IS NULL;
 
@@ -39,10 +39,15 @@ WHERE email = $1 AND deleted_at IS NULL;
 
 -- name: ListUsers :many
 -- Paginated list. All filters are optional (pass NULL to skip).
+-- trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       is_active, team_id, level_id, created_at, updated_at
+       is_active, team_id, level_id, created_at, updated_at, deleted_at
 FROM users
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('search')::text IS NULL
        OR first_name ILIKE '%' || sqlc.narg('search') || '%'
        OR last_name  ILIKE '%' || sqlc.narg('search') || '%'
@@ -58,7 +63,11 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListUsers (for pagination metadata).
 SELECT COUNT(*)
 FROM users
-WHERE deleted_at IS NULL
+WHERE CASE sqlc.narg('trashed')::text
+        WHEN 'only' THEN deleted_at IS NOT NULL
+        WHEN 'with' THEN TRUE
+        ELSE deleted_at IS NULL
+      END
   AND (sqlc.narg('search')::text IS NULL
        OR first_name ILIKE '%' || sqlc.narg('search') || '%'
        OR last_name  ILIKE '%' || sqlc.narg('search') || '%'
@@ -82,7 +91,7 @@ SET first_name    = COALESCE(sqlc.narg('first_name'), first_name),
     updated_at    = NOW()
 WHERE id = sqlc.arg('id') AND deleted_at IS NULL
 RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile,
-          is_active, team_id, level_id, created_at, updated_at;
+          is_active, team_id, level_id, created_at, updated_at, deleted_at;
 
 -- name: UpdateUserPassword :exec
 UPDATE users
@@ -122,3 +131,15 @@ LEFT JOIN users u ON u.team_id = t.id AND u.deleted_at IS NULL
 WHERE t.deleted_at IS NULL
 GROUP BY t.id, t.name
 ORDER BY users_count DESC, t.name;
+
+-- name: RestoreUser :execrows
+-- Undo a soft delete. 0 rows: no soft-deleted row with this id.
+UPDATE users
+SET deleted_at = NULL,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NOT NULL;
+
+-- name: ForceDeleteUser :execrows
+-- Permanent delete, only for a row that is already soft-deleted.
+DELETE FROM users
+WHERE id = $1 AND deleted_at IS NOT NULL;
