@@ -1,7 +1,7 @@
 
 APP_NAME=backend_bgv
 
-.PHONY: build run dbMigrateBuild dbMigrate test test-integration clean up down status
+.PHONY: build run dbMigrateBuild dbMigrate migrateUp migrateDown migrateStatus migrateForce dbSeed test test-integration clean up down status
 
 build:
 	@mkdir -p bin
@@ -14,11 +14,32 @@ dbMigrateBuild:
 	@mkdir -p bin
 	@go build -o bin/db_migrate ./db
 
+# Usage: make dbMigrate up | make dbMigrate down | make dbMigrate status
 dbMigrate: dbMigrateBuild
 	@./bin/db_migrate $(filter-out dbMigrate,$(MAKECMDGOALS))
 
+migrateUp: dbMigrateBuild
+	@./bin/db_migrate up
+
+migrateDown: dbMigrateBuild
+	@./bin/db_migrate down
+
+migrateStatus: dbMigrateBuild
+	@./bin/db_migrate status
+
+# After a failed migration (status shows dirty: true): make migrateForce v=<last good version>
+migrateForce: dbMigrateBuild
+	@test -n "$(v)" || (echo "usage: make migrateForce v=<version>" && exit 1)
+	@./bin/db_migrate force $(v)
+
+# Inserts test data (5 users, password: Password@123). Safe to re-run.
+dbSeed:
+	@go run ./db/seeder
+
+# These are only arguments for dbMigrate. On their own (`make up`) they used to
+# do nothing silently; now they point at the right command.
 up down status:
-	@:
+	@if [ -z "$(filter dbMigrate,$(MAKECMDGOALS))" ]; then echo "use: make dbMigrate $@"; exit 1; fi
 
 test:
 	@go test -v ./...

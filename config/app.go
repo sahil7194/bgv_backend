@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -15,16 +16,20 @@ type AppConfig struct {
 	JWTSecret        string
 	JWTTTL           time.Duration
 	PasswordResetTTL time.Duration
+	// Browser origins allowed to call the API (CORS_ALLOWED_ORIGINS, comma-separated).
+	// In local env any http://localhost:<port> origin is allowed as well.
+	CORSAllowedOrigins []string
 }
 
 func LoadApp() AppConfig {
 	cfg := AppConfig{
-		Name:             getEnv("APP_NAME", "BGV"),
-		Env:              getEnv("APP_ENV", "local"),
-		Port:             getEnv("APP_PORT", "8080"),
-		JWTSecret:        os.Getenv("JWT_SECRET"),
-		JWTTTL:           time.Duration(getEnvInt("JWT_TTL_MINUTES", 60)) * time.Minute,
-		PasswordResetTTL: time.Duration(getEnvInt("PASSWORD_RESET_TTL_MINUTES", 60)) * time.Minute,
+		Name:               getEnv("APP_NAME", "BGV"),
+		Env:                getEnv("APP_ENV", "local"),
+		Port:               getEnv("APP_PORT", "8080"),
+		JWTSecret:          os.Getenv("JWT_SECRET"),
+		JWTTTL:             time.Duration(getEnvInt("JWT_TTL_MINUTES", 60)) * time.Minute,
+		PasswordResetTTL:   time.Duration(getEnvInt("PASSWORD_RESET_TTL_MINUTES", 60)) * time.Minute,
+		CORSAllowedOrigins: strings.Split(getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:4200"), ","),
 	}
 
 	if len(cfg.JWTSecret) < 32 {
