@@ -14,7 +14,8 @@ import (
 const countAddresses = `-- name: CountAddresses :one
 SELECT COUNT(*)
 FROM addresses
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR line_one ILIKE '%' || $1 || '%'
        OR line_two ILIKE '%' || $1 || '%'
        OR pin_code ILIKE '%' || $1 || '%')
@@ -55,7 +56,8 @@ func (q *Queries) CountAddresses(ctx context.Context, arg CountAddressesParams) 
 const countAddressesByAddressType = `-- name: CountAddressesByAddressType :many
 SELECT p.id AS address_type_id, p.name AS address_type_name, COUNT(c.id) AS addresses_count
 FROM address_types p
-LEFT JOIN addresses c ON c.address_type_id = p.id
+LEFT JOIN addresses c ON c.address_type_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY addresses_count DESC, p.name
 `
@@ -100,7 +102,7 @@ INSERT INTO addresses (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8
 )
-RETURNING id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at
+RETURNING id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateAddressParams struct {
@@ -142,25 +144,28 @@ func (q *Queries) CreateAddress(ctx context.Context, arg CreateAddressParams) (A
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteAddress = `-- name: DeleteAddress :exec
-DELETE FROM addresses
-WHERE id = $1
+UPDATE addresses
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteAddress(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteAddress, id)
 	return err
 }
 
 const getAddressByID = `-- name: GetAddressByID :one
-SELECT id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at
+SELECT id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at, deleted_at
 FROM addresses
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetAddressByID(ctx context.Context, id int32) (Address, error) {
@@ -179,6 +184,7 @@ func (q *Queries) GetAddressByID(ctx context.Context, id int32) (Address, error)
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -192,6 +198,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM addresses
+WHERE deleted_at IS NULL
 `
 
 type GetAddressStatsRow struct {
@@ -218,9 +225,10 @@ func (q *Queries) GetAddressStats(ctx context.Context) (GetAddressStatsRow, erro
 }
 
 const listAddresses = `-- name: ListAddresses :many
-SELECT id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at
+SELECT id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at, deleted_at
 FROM addresses
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR line_one ILIKE '%' || $1 || '%'
        OR line_two ILIKE '%' || $1 || '%'
        OR pin_code ILIKE '%' || $1 || '%')
@@ -279,6 +287,7 @@ func (q *Queries) ListAddresses(ctx context.Context, arg ListAddressesParams) ([
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -294,7 +303,7 @@ const setAddressActive = `-- name: SetAddressActive :exec
 UPDATE addresses
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetAddressActiveParams struct {
@@ -319,8 +328,8 @@ SET address_type_id = COALESCE($1, address_type_id),
     district_id = COALESCE($7, district_id),
     taluka_id = COALESCE($8, taluka_id),
     updated_at = NOW()
-WHERE id = $9
-RETURNING id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at
+WHERE id = $9 AND deleted_at IS NULL
+RETURNING id, address_type_id, line_one, line_two, pin_code, country_id, state_id, district_id, taluka_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateAddressParams struct {
@@ -362,6 +371,7 @@ func (q *Queries) UpdateAddress(ctx context.Context, arg UpdateAddressParams) (A
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

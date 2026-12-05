@@ -93,12 +93,16 @@ func TestCompaniesAPI(t *testing.T) {
 		a.delete(a.path(p, id)).status(http.StatusOK)
 		a.get(a.path(p, id)).status(http.StatusNotFound)
 
-		var n int
-		if err := testPool.QueryRow(context.Background(), `SELECT COUNT(*) FROM addresses WHERE id = $1`, registeredID).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n != 0 {
-			t.Fatal("registered address was not deleted with the company")
+		// both are soft-deleted: the rows stay, with deleted_at set
+		for table, rowID := range map[string]int{"companies": id, "addresses": registeredID} {
+			var deleted bool
+			if err := testPool.QueryRow(context.Background(),
+				`SELECT deleted_at IS NOT NULL FROM `+table+` WHERE id = $1`, rowID).Scan(&deleted); err != nil {
+				t.Fatalf("%s row %d: %v", table, rowID, err)
+			}
+			if !deleted {
+				t.Fatalf("%s row %d was not soft-deleted with the company", table, rowID)
+			}
 		}
 	})
 }

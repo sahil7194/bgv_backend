@@ -14,7 +14,8 @@ import (
 const countDistricts = `-- name: CountDistricts :one
 SELECT COUNT(*)
 FROM districts
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::int IS NULL OR state_id = $2)
   AND ($3::boolean IS NULL OR is_active = $3)
@@ -37,7 +38,8 @@ func (q *Queries) CountDistricts(ctx context.Context, arg CountDistrictsParams) 
 const countDistrictsByState = `-- name: CountDistrictsByState :many
 SELECT p.id AS state_id, p.name AS state_name, COUNT(c.id) AS districts_count
 FROM states p
-LEFT JOIN districts c ON c.state_id = p.id
+LEFT JOIN districts c ON c.state_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY districts_count DESC, p.name
 `
@@ -76,7 +78,7 @@ INSERT INTO districts (
 ) VALUES (
     $1, $2
 )
-RETURNING id, name, state_id, is_active, created_at, updated_at
+RETURNING id, name, state_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateDistrictParams struct {
@@ -97,25 +99,28 @@ func (q *Queries) CreateDistrict(ctx context.Context, arg CreateDistrictParams) 
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteDistrict = `-- name: DeleteDistrict :exec
-DELETE FROM districts
-WHERE id = $1
+UPDATE districts
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteDistrict(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteDistrict, id)
 	return err
 }
 
 const getDistrictByID = `-- name: GetDistrictByID :one
-SELECT id, name, state_id, is_active, created_at, updated_at
+SELECT id, name, state_id, is_active, created_at, updated_at, deleted_at
 FROM districts
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetDistrictByID(ctx context.Context, id int32) (District, error) {
@@ -128,6 +133,7 @@ func (q *Queries) GetDistrictByID(ctx context.Context, id int32) (District, erro
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -141,6 +147,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM districts
+WHERE deleted_at IS NULL
 `
 
 type GetDistrictStatsRow struct {
@@ -167,9 +174,10 @@ func (q *Queries) GetDistrictStats(ctx context.Context) (GetDistrictStatsRow, er
 }
 
 const listDistricts = `-- name: ListDistricts :many
-SELECT id, name, state_id, is_active, created_at, updated_at
+SELECT id, name, state_id, is_active, created_at, updated_at, deleted_at
 FROM districts
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::int IS NULL OR state_id = $2)
   AND ($3::boolean IS NULL OR is_active = $3)
@@ -208,6 +216,7 @@ func (q *Queries) ListDistricts(ctx context.Context, arg ListDistrictsParams) ([
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -223,7 +232,7 @@ const setDistrictActive = `-- name: SetDistrictActive :exec
 UPDATE districts
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetDistrictActiveParams struct {
@@ -242,8 +251,8 @@ UPDATE districts
 SET name = COALESCE($1, name),
     state_id = COALESCE($2, state_id),
     updated_at = NOW()
-WHERE id = $3
-RETURNING id, name, state_id, is_active, created_at, updated_at
+WHERE id = $3 AND deleted_at IS NULL
+RETURNING id, name, state_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateDistrictParams struct {
@@ -263,6 +272,7 @@ func (q *Queries) UpdateDistrict(ctx context.Context, arg UpdateDistrictParams) 
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

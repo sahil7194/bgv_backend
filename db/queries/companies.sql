@@ -17,13 +17,14 @@ RETURNING *;
 -- name: GetCompanyByID :one
 SELECT *
 FROM companies
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListCompanies :many
 -- Paginated list. All filters are optional (pass NULL to skip).
 SELECT *
 FROM companies
-WHERE (sqlc.narg('search')::text IS NULL
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('search')::text IS NULL
        OR name ILIKE '%' || sqlc.narg('search') || '%'
        OR official_name ILIKE '%' || sqlc.narg('search') || '%'
        OR website ILIKE '%' || sqlc.narg('search') || '%')
@@ -35,7 +36,8 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListCompanies (for pagination metadata).
 SELECT COUNT(*)
 FROM companies
-WHERE (sqlc.narg('search')::text IS NULL
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('search')::text IS NULL
        OR name ILIKE '%' || sqlc.narg('search') || '%'
        OR official_name ILIKE '%' || sqlc.narg('search') || '%'
        OR website ILIKE '%' || sqlc.narg('search') || '%')
@@ -50,7 +52,7 @@ SET name = COALESCE(sqlc.narg('name'), name),
     registered_address_id = COALESCE(sqlc.narg('registered_address_id'), registered_address_id),
     corporate_address_id = COALESCE(sqlc.narg('corporate_address_id'), corporate_address_id),
     updated_at = NOW()
-WHERE id = sqlc.arg('id')
+WHERE id = sqlc.arg('id') AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SetCompanyActive :exec
@@ -58,12 +60,14 @@ RETURNING *;
 UPDATE companies
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: DeleteCompany :exec
--- Hard delete.
-DELETE FROM companies
-WHERE id = $1;
+-- Soft delete: sets deleted_at; every other query skips the row.
+UPDATE companies
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetCompanyStats :one
 SELECT
@@ -73,4 +77,5 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('day', NOW())) AS created_today,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
-FROM companies;
+FROM companies
+WHERE deleted_at IS NULL;

@@ -14,7 +14,8 @@ import (
 const countContacts = `-- name: CountContacts :one
 SELECT COUNT(*)
 FROM contacts
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%'
        OR email ILIKE '%' || $1 || '%')
   AND ($2::int IS NULL OR company_id = $2)
@@ -48,7 +49,8 @@ func (q *Queries) CountContacts(ctx context.Context, arg CountContactsParams) (i
 const countContactsByCompany = `-- name: CountContactsByCompany :many
 SELECT p.id AS company_id, p.name AS company_name, COUNT(c.id) AS contacts_count
 FROM companies p
-LEFT JOIN contacts c ON c.company_id = p.id
+LEFT JOIN contacts c ON c.company_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY contacts_count DESC, p.name
 `
@@ -82,7 +84,8 @@ func (q *Queries) CountContactsByCompany(ctx context.Context) ([]CountContactsBy
 const countContactsByContactType = `-- name: CountContactsByContactType :many
 SELECT p.id AS contact_type_id, p.name AS contact_type_name, COUNT(c.id) AS contacts_count
 FROM contact_types p
-LEFT JOIN contacts c ON c.contact_type_id = p.id
+LEFT JOIN contacts c ON c.contact_type_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY contacts_count DESC, p.name
 `
@@ -124,7 +127,7 @@ INSERT INTO contacts (
 ) VALUES (
     $1, $2, $3, $4, $5
 )
-RETURNING id, name, email, company_id, contact_type_id, is_helpfull, is_active, created_at, updated_at
+RETURNING id, name, email, company_id, contact_type_id, is_helpfull, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateContactParams struct {
@@ -157,25 +160,28 @@ func (q *Queries) CreateContact(ctx context.Context, arg CreateContactParams) (C
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteContact = `-- name: DeleteContact :exec
-DELETE FROM contacts
-WHERE id = $1
+UPDATE contacts
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteContact(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteContact, id)
 	return err
 }
 
 const getContactByID = `-- name: GetContactByID :one
-SELECT id, name, email, company_id, contact_type_id, is_helpfull, is_active, created_at, updated_at
+SELECT id, name, email, company_id, contact_type_id, is_helpfull, is_active, created_at, updated_at, deleted_at
 FROM contacts
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetContactByID(ctx context.Context, id int32) (Contact, error) {
@@ -191,6 +197,7 @@ func (q *Queries) GetContactByID(ctx context.Context, id int32) (Contact, error)
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -205,6 +212,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM contacts
+WHERE deleted_at IS NULL
 `
 
 type GetContactStatsRow struct {
@@ -233,9 +241,10 @@ func (q *Queries) GetContactStats(ctx context.Context) (GetContactStatsRow, erro
 }
 
 const listContacts = `-- name: ListContacts :many
-SELECT id, name, email, company_id, contact_type_id, is_helpfull, is_active, created_at, updated_at
+SELECT id, name, email, company_id, contact_type_id, is_helpfull, is_active, created_at, updated_at, deleted_at
 FROM contacts
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%'
        OR email ILIKE '%' || $1 || '%')
   AND ($2::int IS NULL OR company_id = $2)
@@ -284,6 +293,7 @@ func (q *Queries) ListContacts(ctx context.Context, arg ListContactsParams) ([]C
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -299,7 +309,7 @@ const setContactActive = `-- name: SetContactActive :exec
 UPDATE contacts
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetContactActiveParams struct {
@@ -321,8 +331,8 @@ SET name = COALESCE($1, name),
     contact_type_id = COALESCE($4, contact_type_id),
     is_helpfull = COALESCE($5, is_helpfull),
     updated_at = NOW()
-WHERE id = $6
-RETURNING id, name, email, company_id, contact_type_id, is_helpfull, is_active, created_at, updated_at
+WHERE id = $6 AND deleted_at IS NULL
+RETURNING id, name, email, company_id, contact_type_id, is_helpfull, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateContactParams struct {
@@ -355,6 +365,7 @@ func (q *Queries) UpdateContact(ctx context.Context, arg UpdateContactParams) (C
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

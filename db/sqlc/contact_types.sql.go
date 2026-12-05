@@ -14,7 +14,8 @@ import (
 const countContactTypes = `-- name: CountContactTypes :one
 SELECT COUNT(*)
 FROM contact_types
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::boolean IS NULL OR is_active = $2)
 `
@@ -39,7 +40,7 @@ INSERT INTO contact_types (
 ) VALUES (
     $1
 )
-RETURNING id, name, is_active, created_at, updated_at
+RETURNING id, name, is_active, created_at, updated_at, deleted_at
 `
 
 // ==========================================
@@ -54,25 +55,28 @@ func (q *Queries) CreateContactType(ctx context.Context, name string) (ContactTy
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteContactType = `-- name: DeleteContactType :exec
-DELETE FROM contact_types
-WHERE id = $1
+UPDATE contact_types
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteContactType(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteContactType, id)
 	return err
 }
 
 const getContactTypeByID = `-- name: GetContactTypeByID :one
-SELECT id, name, is_active, created_at, updated_at
+SELECT id, name, is_active, created_at, updated_at, deleted_at
 FROM contact_types
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetContactTypeByID(ctx context.Context, id int32) (ContactType, error) {
@@ -84,6 +88,7 @@ func (q *Queries) GetContactTypeByID(ctx context.Context, id int32) (ContactType
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -97,6 +102,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM contact_types
+WHERE deleted_at IS NULL
 `
 
 type GetContactTypeStatsRow struct {
@@ -123,9 +129,10 @@ func (q *Queries) GetContactTypeStats(ctx context.Context) (GetContactTypeStatsR
 }
 
 const listContactTypes = `-- name: ListContactTypes :many
-SELECT id, name, is_active, created_at, updated_at
+SELECT id, name, is_active, created_at, updated_at, deleted_at
 FROM contact_types
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::boolean IS NULL OR is_active = $2)
 ORDER BY name, id
@@ -160,6 +167,7 @@ func (q *Queries) ListContactTypes(ctx context.Context, arg ListContactTypesPara
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -175,7 +183,7 @@ const setContactTypeActive = `-- name: SetContactTypeActive :exec
 UPDATE contact_types
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetContactTypeActiveParams struct {
@@ -193,8 +201,8 @@ const updateContactType = `-- name: UpdateContactType :one
 UPDATE contact_types
 SET name = COALESCE($1, name),
     updated_at = NOW()
-WHERE id = $2
-RETURNING id, name, is_active, created_at, updated_at
+WHERE id = $2 AND deleted_at IS NULL
+RETURNING id, name, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateContactTypeParams struct {
@@ -212,6 +220,7 @@ func (q *Queries) UpdateContactType(ctx context.Context, arg UpdateContactTypePa
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

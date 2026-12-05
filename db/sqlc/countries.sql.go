@@ -14,7 +14,8 @@ import (
 const countCountries = `-- name: CountCountries :one
 SELECT COUNT(*)
 FROM countries
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::boolean IS NULL OR is_active = $2)
 `
@@ -39,7 +40,7 @@ INSERT INTO countries (
 ) VALUES (
     $1
 )
-RETURNING id, name, is_active, created_at, updated_at
+RETURNING id, name, is_active, created_at, updated_at, deleted_at
 `
 
 // ==========================================
@@ -54,25 +55,28 @@ func (q *Queries) CreateCountry(ctx context.Context, name string) (Country, erro
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteCountry = `-- name: DeleteCountry :exec
-DELETE FROM countries
-WHERE id = $1
+UPDATE countries
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteCountry(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteCountry, id)
 	return err
 }
 
 const getCountryByID = `-- name: GetCountryByID :one
-SELECT id, name, is_active, created_at, updated_at
+SELECT id, name, is_active, created_at, updated_at, deleted_at
 FROM countries
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetCountryByID(ctx context.Context, id int32) (Country, error) {
@@ -84,6 +88,7 @@ func (q *Queries) GetCountryByID(ctx context.Context, id int32) (Country, error)
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -97,6 +102,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM countries
+WHERE deleted_at IS NULL
 `
 
 type GetCountryStatsRow struct {
@@ -123,9 +129,10 @@ func (q *Queries) GetCountryStats(ctx context.Context) (GetCountryStatsRow, erro
 }
 
 const listCountries = `-- name: ListCountries :many
-SELECT id, name, is_active, created_at, updated_at
+SELECT id, name, is_active, created_at, updated_at, deleted_at
 FROM countries
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::boolean IS NULL OR is_active = $2)
 ORDER BY name, id
@@ -160,6 +167,7 @@ func (q *Queries) ListCountries(ctx context.Context, arg ListCountriesParams) ([
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -175,7 +183,7 @@ const setCountryActive = `-- name: SetCountryActive :exec
 UPDATE countries
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetCountryActiveParams struct {
@@ -193,8 +201,8 @@ const updateCountry = `-- name: UpdateCountry :one
 UPDATE countries
 SET name = COALESCE($1, name),
     updated_at = NOW()
-WHERE id = $2
-RETURNING id, name, is_active, created_at, updated_at
+WHERE id = $2 AND deleted_at IS NULL
+RETURNING id, name, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateCountryParams struct {
@@ -212,6 +220,7 @@ func (q *Queries) UpdateCountry(ctx context.Context, arg UpdateCountryParams) (C
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

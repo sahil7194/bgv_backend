@@ -14,7 +14,8 @@ import (
 const countCompanies = `-- name: CountCompanies :one
 SELECT COUNT(*)
 FROM companies
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%'
        OR official_name ILIKE '%' || $1 || '%'
        OR website ILIKE '%' || $1 || '%')
@@ -45,7 +46,7 @@ INSERT INTO companies (
 ) VALUES (
     $1, $2, $3, $4, $5
 )
-RETURNING id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at
+RETURNING id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateCompanyParams struct {
@@ -78,25 +79,28 @@ func (q *Queries) CreateCompany(ctx context.Context, arg CreateCompanyParams) (C
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteCompany = `-- name: DeleteCompany :exec
-DELETE FROM companies
-WHERE id = $1
+UPDATE companies
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteCompany(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteCompany, id)
 	return err
 }
 
 const getCompanyByID = `-- name: GetCompanyByID :one
-SELECT id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at
+SELECT id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at, deleted_at
 FROM companies
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetCompanyByID(ctx context.Context, id int32) (Company, error) {
@@ -112,6 +116,7 @@ func (q *Queries) GetCompanyByID(ctx context.Context, id int32) (Company, error)
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -125,6 +130,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM companies
+WHERE deleted_at IS NULL
 `
 
 type GetCompanyStatsRow struct {
@@ -151,9 +157,10 @@ func (q *Queries) GetCompanyStats(ctx context.Context) (GetCompanyStatsRow, erro
 }
 
 const listCompanies = `-- name: ListCompanies :many
-SELECT id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at
+SELECT id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at, deleted_at
 FROM companies
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%'
        OR official_name ILIKE '%' || $1 || '%'
        OR website ILIKE '%' || $1 || '%')
@@ -194,6 +201,7 @@ func (q *Queries) ListCompanies(ctx context.Context, arg ListCompaniesParams) ([
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -209,7 +217,7 @@ const setCompanyActive = `-- name: SetCompanyActive :exec
 UPDATE companies
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetCompanyActiveParams struct {
@@ -231,8 +239,8 @@ SET name = COALESCE($1, name),
     registered_address_id = COALESCE($4, registered_address_id),
     corporate_address_id = COALESCE($5, corporate_address_id),
     updated_at = NOW()
-WHERE id = $6
-RETURNING id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at
+WHERE id = $6 AND deleted_at IS NULL
+RETURNING id, name, official_name, website, registered_address_id, corporate_address_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateCompanyParams struct {
@@ -265,6 +273,7 @@ func (q *Queries) UpdateCompany(ctx context.Context, arg UpdateCompanyParams) (C
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

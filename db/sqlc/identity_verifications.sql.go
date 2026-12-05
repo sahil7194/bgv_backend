@@ -14,7 +14,8 @@ import (
 const countIdentityVerifications = `-- name: CountIdentityVerifications :one
 SELECT COUNT(*)
 FROM identity_verifications
-WHERE ($1::int IS NULL OR employee_id = $1)
+WHERE deleted_at IS NULL
+  AND ($1::int IS NULL OR employee_id = $1)
   AND ($2::int IS NULL OR verification_status_id = $2)
   AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
 `
@@ -36,7 +37,8 @@ func (q *Queries) CountIdentityVerifications(ctx context.Context, arg CountIdent
 const countIdentityVerificationsByStatus = `-- name: CountIdentityVerificationsByStatus :many
 SELECT p.id AS verification_status_id, p.title AS verification_status_title, COUNT(c.id) AS identity_verifications_count
 FROM verification_statuses p
-LEFT JOIN identity_verifications c ON c.verification_status_id = p.id
+LEFT JOIN identity_verifications c ON c.verification_status_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.title
 ORDER BY identity_verifications_count DESC, p.title
 `
@@ -77,7 +79,7 @@ INSERT INTO identity_verifications (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 `
 
 type CreateIdentityVerificationParams struct {
@@ -106,25 +108,28 @@ func (q *Queries) CreateIdentityVerification(ctx context.Context, arg CreateIden
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteIdentityVerification = `-- name: DeleteIdentityVerification :exec
-DELETE FROM identity_verifications
-WHERE id = $1
+UPDATE identity_verifications
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteIdentityVerification(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteIdentityVerification, id)
 	return err
 }
 
 const getIdentityVerificationByID = `-- name: GetIdentityVerificationByID :one
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM identity_verifications
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetIdentityVerificationByID(ctx context.Context, id int32) (IdentityVerification, error) {
@@ -138,6 +143,7 @@ func (q *Queries) GetIdentityVerificationByID(ctx context.Context, id int32) (Id
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -151,6 +157,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM identity_verifications
+WHERE deleted_at IS NULL
 `
 
 type GetIdentityVerificationStatsRow struct {
@@ -177,9 +184,9 @@ func (q *Queries) GetIdentityVerificationStats(ctx context.Context) (GetIdentity
 }
 
 const getIdentityVerificationsByEmployee = `-- name: GetIdentityVerificationsByEmployee :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM identity_verifications
-WHERE employee_id = $1
+WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC
 `
 
@@ -200,6 +207,7 @@ func (q *Queries) GetIdentityVerificationsByEmployee(ctx context.Context, employ
 			&i.InitiatedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -212,9 +220,10 @@ func (q *Queries) GetIdentityVerificationsByEmployee(ctx context.Context, employ
 }
 
 const listIdentityVerifications = `-- name: ListIdentityVerifications :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM identity_verifications
-WHERE ($1::int IS NULL OR employee_id = $1)
+WHERE deleted_at IS NULL
+  AND ($1::int IS NULL OR employee_id = $1)
   AND ($2::int IS NULL OR verification_status_id = $2)
   AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
 ORDER BY created_at DESC, id DESC
@@ -253,6 +262,7 @@ func (q *Queries) ListIdentityVerifications(ctx context.Context, arg ListIdentit
 			&i.InitiatedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -271,8 +281,8 @@ SET employee_id = COALESCE($1, employee_id),
     client_review = COALESCE($3, client_review),
     initiated_at = COALESCE($4, initiated_at),
     updated_at = NOW()
-WHERE id = $5
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+WHERE id = $5 AND deleted_at IS NULL
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 `
 
 type UpdateIdentityVerificationParams struct {
@@ -301,6 +311,7 @@ func (q *Queries) UpdateIdentityVerification(ctx context.Context, arg UpdateIden
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

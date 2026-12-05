@@ -160,50 +160,50 @@ type Querier interface {
 	// VERIFICATION_STATUSES
 	// ==========================================
 	CreateVerificationStatus(ctx context.Context, arg CreateVerificationStatusParams) (VerificationStatus, error)
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteAddress(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteAddressType(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteAddressVerification(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteCompany(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteContact(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteContactType(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteCountry(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteDistrict(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteEducationVerification(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteEmployee(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteEmploymentVerification(ctx context.Context, id int32) error
 	// Cleanup job: removes used or expired tokens. Returns rows deleted.
 	DeleteExpiredPasswordResets(ctx context.Context) (int64, error)
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteIdentityVerification(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteLevel(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteLot(ctx context.Context, id int32) error
 	DeletePasswordReset(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeletePccVerification(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteReferenceVerification(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteState(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteTaluka(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteTeam(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteUser(ctx context.Context, id int32) error
-	// Hard delete.
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteVerificationStatus(ctx context.Context, id int32) error
 	GetAddressByID(ctx context.Context, id int32) (Address, error)
 	GetAddressStats(ctx context.Context) (GetAddressStatsRow, error)

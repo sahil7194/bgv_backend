@@ -14,7 +14,8 @@ import (
 const countAddressTypes = `-- name: CountAddressTypes :one
 SELECT COUNT(*)
 FROM address_types
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::boolean IS NULL OR is_active = $2)
 `
@@ -39,7 +40,7 @@ INSERT INTO address_types (
 ) VALUES (
     $1
 )
-RETURNING id, name, is_active, created_at, updated_at
+RETURNING id, name, is_active, created_at, updated_at, deleted_at
 `
 
 // ==========================================
@@ -54,25 +55,28 @@ func (q *Queries) CreateAddressType(ctx context.Context, name string) (AddressTy
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteAddressType = `-- name: DeleteAddressType :exec
-DELETE FROM address_types
-WHERE id = $1
+UPDATE address_types
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteAddressType(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteAddressType, id)
 	return err
 }
 
 const getAddressTypeByID = `-- name: GetAddressTypeByID :one
-SELECT id, name, is_active, created_at, updated_at
+SELECT id, name, is_active, created_at, updated_at, deleted_at
 FROM address_types
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetAddressTypeByID(ctx context.Context, id int32) (AddressType, error) {
@@ -84,6 +88,7 @@ func (q *Queries) GetAddressTypeByID(ctx context.Context, id int32) (AddressType
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -97,6 +102,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM address_types
+WHERE deleted_at IS NULL
 `
 
 type GetAddressTypeStatsRow struct {
@@ -123,9 +129,10 @@ func (q *Queries) GetAddressTypeStats(ctx context.Context) (GetAddressTypeStatsR
 }
 
 const listAddressTypes = `-- name: ListAddressTypes :many
-SELECT id, name, is_active, created_at, updated_at
+SELECT id, name, is_active, created_at, updated_at, deleted_at
 FROM address_types
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::boolean IS NULL OR is_active = $2)
 ORDER BY name, id
@@ -160,6 +167,7 @@ func (q *Queries) ListAddressTypes(ctx context.Context, arg ListAddressTypesPara
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -175,7 +183,7 @@ const setAddressTypeActive = `-- name: SetAddressTypeActive :exec
 UPDATE address_types
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetAddressTypeActiveParams struct {
@@ -193,8 +201,8 @@ const updateAddressType = `-- name: UpdateAddressType :one
 UPDATE address_types
 SET name = COALESCE($1, name),
     updated_at = NOW()
-WHERE id = $2
-RETURNING id, name, is_active, created_at, updated_at
+WHERE id = $2 AND deleted_at IS NULL
+RETURNING id, name, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateAddressTypeParams struct {
@@ -212,6 +220,7 @@ func (q *Queries) UpdateAddressType(ctx context.Context, arg UpdateAddressTypePa
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

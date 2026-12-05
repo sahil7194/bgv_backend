@@ -13,13 +13,14 @@ RETURNING *;
 -- name: GetCountryByID :one
 SELECT *
 FROM countries
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListCountries :many
 -- Paginated list. All filters are optional (pass NULL to skip).
 SELECT *
 FROM countries
-WHERE (sqlc.narg('search')::text IS NULL
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('search')::text IS NULL
        OR name ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'))
 ORDER BY name, id
@@ -29,7 +30,8 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListCountries (for pagination metadata).
 SELECT COUNT(*)
 FROM countries
-WHERE (sqlc.narg('search')::text IS NULL
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('search')::text IS NULL
        OR name ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'));
 
@@ -38,7 +40,7 @@ WHERE (sqlc.narg('search')::text IS NULL
 UPDATE countries
 SET name = COALESCE(sqlc.narg('name'), name),
     updated_at = NOW()
-WHERE id = sqlc.arg('id')
+WHERE id = sqlc.arg('id') AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SetCountryActive :exec
@@ -46,12 +48,14 @@ RETURNING *;
 UPDATE countries
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: DeleteCountry :exec
--- Hard delete.
-DELETE FROM countries
-WHERE id = $1;
+-- Soft delete: sets deleted_at; every other query skips the row.
+UPDATE countries
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetCountryStats :one
 SELECT
@@ -61,4 +65,5 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('day', NOW())) AS created_today,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
-FROM countries;
+FROM countries
+WHERE deleted_at IS NULL;

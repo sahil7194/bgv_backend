@@ -21,7 +21,7 @@ Conventions for every resource:
 | Create | `POST /api/<resource>` | full body |
 | Show | `GET /api/<resource>/{id}` | |
 | Update | `PUT` or `PATCH /api/<resource>/{id}` | partial: omitted fields keep their value |
-| Delete | `DELETE /api/<resource>/{id}` | permanent; `409` if other records use it |
+| Delete | `DELETE /api/<resource>/{id}` | soft delete (row kept with `deleted_at`, hidden from every API); `409` if live records use it |
 
 ## Setup
 

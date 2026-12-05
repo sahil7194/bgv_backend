@@ -14,7 +14,8 @@ import (
 const countTalukas = `-- name: CountTalukas :one
 SELECT COUNT(*)
 FROM talukas
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::int IS NULL OR district_id = $2)
   AND ($3::boolean IS NULL OR is_active = $3)
@@ -37,7 +38,8 @@ func (q *Queries) CountTalukas(ctx context.Context, arg CountTalukasParams) (int
 const countTalukasByDistrict = `-- name: CountTalukasByDistrict :many
 SELECT p.id AS district_id, p.name AS district_name, COUNT(c.id) AS talukas_count
 FROM districts p
-LEFT JOIN talukas c ON c.district_id = p.id
+LEFT JOIN talukas c ON c.district_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY talukas_count DESC, p.name
 `
@@ -76,7 +78,7 @@ INSERT INTO talukas (
 ) VALUES (
     $1, $2
 )
-RETURNING id, name, district_id, is_active, created_at, updated_at
+RETURNING id, name, district_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateTalukaParams struct {
@@ -97,25 +99,28 @@ func (q *Queries) CreateTaluka(ctx context.Context, arg CreateTalukaParams) (Tal
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteTaluka = `-- name: DeleteTaluka :exec
-DELETE FROM talukas
-WHERE id = $1
+UPDATE talukas
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteTaluka(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteTaluka, id)
 	return err
 }
 
 const getTalukaByID = `-- name: GetTalukaByID :one
-SELECT id, name, district_id, is_active, created_at, updated_at
+SELECT id, name, district_id, is_active, created_at, updated_at, deleted_at
 FROM talukas
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetTalukaByID(ctx context.Context, id int32) (Taluka, error) {
@@ -128,6 +133,7 @@ func (q *Queries) GetTalukaByID(ctx context.Context, id int32) (Taluka, error) {
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -141,6 +147,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM talukas
+WHERE deleted_at IS NULL
 `
 
 type GetTalukaStatsRow struct {
@@ -167,9 +174,10 @@ func (q *Queries) GetTalukaStats(ctx context.Context) (GetTalukaStatsRow, error)
 }
 
 const listTalukas = `-- name: ListTalukas :many
-SELECT id, name, district_id, is_active, created_at, updated_at
+SELECT id, name, district_id, is_active, created_at, updated_at, deleted_at
 FROM talukas
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::int IS NULL OR district_id = $2)
   AND ($3::boolean IS NULL OR is_active = $3)
@@ -208,6 +216,7 @@ func (q *Queries) ListTalukas(ctx context.Context, arg ListTalukasParams) ([]Tal
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -223,7 +232,7 @@ const setTalukaActive = `-- name: SetTalukaActive :exec
 UPDATE talukas
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetTalukaActiveParams struct {
@@ -242,8 +251,8 @@ UPDATE talukas
 SET name = COALESCE($1, name),
     district_id = COALESCE($2, district_id),
     updated_at = NOW()
-WHERE id = $3
-RETURNING id, name, district_id, is_active, created_at, updated_at
+WHERE id = $3 AND deleted_at IS NULL
+RETURNING id, name, district_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateTalukaParams struct {
@@ -263,6 +272,7 @@ func (q *Queries) UpdateTaluka(ctx context.Context, arg UpdateTalukaParams) (Tal
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

@@ -21,13 +21,14 @@ RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, compa
 -- name: GetEmployeeByID :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
 FROM employees
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListEmployees :many
 -- Paginated list. All filters are optional (pass NULL to skip).
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
 FROM employees
-WHERE (sqlc.narg('search')::text IS NULL
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('search')::text IS NULL
        OR first_name ILIKE '%' || sqlc.narg('search') || '%'
        OR last_name ILIKE '%' || sqlc.narg('search') || '%'
        OR email ILIKE '%' || sqlc.narg('search') || '%'
@@ -42,7 +43,8 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListEmployees (for pagination metadata).
 SELECT COUNT(*)
 FROM employees
-WHERE (sqlc.narg('search')::text IS NULL
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('search')::text IS NULL
        OR first_name ILIKE '%' || sqlc.narg('search') || '%'
        OR last_name ILIKE '%' || sqlc.narg('search') || '%'
        OR email ILIKE '%' || sqlc.narg('search') || '%'
@@ -63,7 +65,7 @@ SET first_name = COALESCE(sqlc.narg('first_name'), first_name),
     company_id = COALESCE(sqlc.narg('company_id'), company_id),
     lot_id = COALESCE(sqlc.narg('lot_id'), lot_id),
     updated_at = NOW()
-WHERE id = sqlc.arg('id')
+WHERE id = sqlc.arg('id') AND deleted_at IS NULL
 RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at;
 
 -- name: SetEmployeeActive :exec
@@ -71,12 +73,14 @@ RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, compa
 UPDATE employees
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: DeleteEmployee :exec
--- Hard delete.
-DELETE FROM employees
-WHERE id = $1;
+-- Soft delete: sets deleted_at; every other query skips the row.
+UPDATE employees
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetEmployeeStats :one
 SELECT
@@ -86,19 +90,22 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('day', NOW())) AS created_today,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
-FROM employees;
+FROM employees
+WHERE deleted_at IS NULL;
 
 -- name: CountEmployeesByCompany :many
 SELECT p.id AS company_id, p.name AS company_name, COUNT(c.id) AS employees_count
 FROM companies p
-LEFT JOIN employees c ON c.company_id = p.id
+LEFT JOIN employees c ON c.company_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY employees_count DESC, p.name;
 
 -- name: CountEmployeesByLot :many
 SELECT p.id AS lot_id, p.name AS lot_name, COUNT(c.id) AS employees_count
 FROM lots p
-LEFT JOIN employees c ON c.lot_id = p.id
+LEFT JOIN employees c ON c.lot_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY employees_count DESC, p.name;
 
@@ -106,15 +113,15 @@ ORDER BY employees_count DESC, p.name;
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
        company_id, lot_id, is_active, created_at, updated_at
 FROM employees
-WHERE email = $1;
+WHERE email = $1 AND deleted_at IS NULL;
 
 -- name: GetEmployeeByEmailForAuth :one
 SELECT id, email, password, is_active
 FROM employees
-WHERE email = $1;
+WHERE email = $1 AND deleted_at IS NULL;
 
 -- name: UpdateEmployeePassword :exec
 UPDATE employees
 SET password = $2,
     updated_at = NOW()
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;

@@ -16,13 +16,14 @@ RETURNING *;
 -- name: GetVerificationStatusByID :one
 SELECT *
 FROM verification_statuses
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListVerificationStatuses :many
 -- Paginated list. All filters are optional (pass NULL to skip).
 SELECT *
 FROM verification_statuses
-WHERE (sqlc.narg('search')::text IS NULL
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('search')::text IS NULL
        OR title ILIKE '%' || sqlc.narg('search') || '%'
        OR description ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('type')::text IS NULL OR type = sqlc.narg('type'))
@@ -34,7 +35,8 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListVerificationStatuses (for pagination metadata).
 SELECT COUNT(*)
 FROM verification_statuses
-WHERE (sqlc.narg('search')::text IS NULL
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('search')::text IS NULL
        OR title ILIKE '%' || sqlc.narg('search') || '%'
        OR description ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('type')::text IS NULL OR type = sqlc.narg('type'))
@@ -48,7 +50,7 @@ SET title = COALESCE(sqlc.narg('title'), title),
     type = COALESCE(sqlc.narg('type'), type),
     show_on_report = COALESCE(sqlc.narg('show_on_report'), show_on_report),
     updated_at = NOW()
-WHERE id = sqlc.arg('id')
+WHERE id = sqlc.arg('id') AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SetVerificationStatusActive :exec
@@ -56,12 +58,14 @@ RETURNING *;
 UPDATE verification_statuses
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: DeleteVerificationStatus :exec
--- Hard delete.
-DELETE FROM verification_statuses
-WHERE id = $1;
+-- Soft delete: sets deleted_at; every other query skips the row.
+UPDATE verification_statuses
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetVerificationStatusStats :one
 SELECT
@@ -71,10 +75,12 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('day', NOW())) AS created_today,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
-FROM verification_statuses;
+FROM verification_statuses
+WHERE deleted_at IS NULL;
 
 -- name: CountVerificationStatusesByType :many
 SELECT type, COUNT(*) AS verification_statuses_count
 FROM verification_statuses
+WHERE deleted_at IS NULL
 GROUP BY type
 ORDER BY verification_statuses_count DESC, type;

@@ -14,7 +14,8 @@ import (
 const countLots = `-- name: CountLots :one
 SELECT COUNT(*)
 FROM lots
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::int IS NULL OR company_id = $2)
   AND ($3::boolean IS NULL OR is_active = $3)
@@ -37,7 +38,8 @@ func (q *Queries) CountLots(ctx context.Context, arg CountLotsParams) (int64, er
 const countLotsByCompany = `-- name: CountLotsByCompany :many
 SELECT p.id AS company_id, p.name AS company_name, COUNT(c.id) AS lots_count
 FROM companies p
-LEFT JOIN lots c ON c.company_id = p.id
+LEFT JOIN lots c ON c.company_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY lots_count DESC, p.name
 `
@@ -76,7 +78,7 @@ INSERT INTO lots (
 ) VALUES (
     $1, $2
 )
-RETURNING id, name, company_id, is_active, created_at, updated_at
+RETURNING id, name, company_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateLotParams struct {
@@ -97,25 +99,28 @@ func (q *Queries) CreateLot(ctx context.Context, arg CreateLotParams) (Lot, erro
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteLot = `-- name: DeleteLot :exec
-DELETE FROM lots
-WHERE id = $1
+UPDATE lots
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteLot(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteLot, id)
 	return err
 }
 
 const getLotByID = `-- name: GetLotByID :one
-SELECT id, name, company_id, is_active, created_at, updated_at
+SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at
 FROM lots
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetLotByID(ctx context.Context, id int32) (Lot, error) {
@@ -128,6 +133,7 @@ func (q *Queries) GetLotByID(ctx context.Context, id int32) (Lot, error) {
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -141,6 +147,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM lots
+WHERE deleted_at IS NULL
 `
 
 type GetLotStatsRow struct {
@@ -167,9 +174,10 @@ func (q *Queries) GetLotStats(ctx context.Context) (GetLotStatsRow, error) {
 }
 
 const listLots = `-- name: ListLots :many
-SELECT id, name, company_id, is_active, created_at, updated_at
+SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at
 FROM lots
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::int IS NULL OR company_id = $2)
   AND ($3::boolean IS NULL OR is_active = $3)
@@ -208,6 +216,7 @@ func (q *Queries) ListLots(ctx context.Context, arg ListLotsParams) ([]Lot, erro
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -223,7 +232,7 @@ const setLotActive = `-- name: SetLotActive :exec
 UPDATE lots
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetLotActiveParams struct {
@@ -242,8 +251,8 @@ UPDATE lots
 SET name = COALESCE($1, name),
     company_id = COALESCE($2, company_id),
     updated_at = NOW()
-WHERE id = $3
-RETURNING id, name, company_id, is_active, created_at, updated_at
+WHERE id = $3 AND deleted_at IS NULL
+RETURNING id, name, company_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateLotParams struct {
@@ -263,6 +272,7 @@ func (q *Queries) UpdateLot(ctx context.Context, arg UpdateLotParams) (Lot, erro
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

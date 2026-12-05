@@ -20,13 +20,14 @@ RETURNING *;
 -- name: GetAddressByID :one
 SELECT *
 FROM addresses
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListAddresses :many
 -- Paginated list. All filters are optional (pass NULL to skip).
 SELECT *
 FROM addresses
-WHERE (sqlc.narg('search')::text IS NULL
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('search')::text IS NULL
        OR line_one ILIKE '%' || sqlc.narg('search') || '%'
        OR line_two ILIKE '%' || sqlc.narg('search') || '%'
        OR pin_code ILIKE '%' || sqlc.narg('search') || '%')
@@ -43,7 +44,8 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListAddresses (for pagination metadata).
 SELECT COUNT(*)
 FROM addresses
-WHERE (sqlc.narg('search')::text IS NULL
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('search')::text IS NULL
        OR line_one ILIKE '%' || sqlc.narg('search') || '%'
        OR line_two ILIKE '%' || sqlc.narg('search') || '%'
        OR pin_code ILIKE '%' || sqlc.narg('search') || '%')
@@ -66,7 +68,7 @@ SET address_type_id = COALESCE(sqlc.narg('address_type_id'), address_type_id),
     district_id = COALESCE(sqlc.narg('district_id'), district_id),
     taluka_id = COALESCE(sqlc.narg('taluka_id'), taluka_id),
     updated_at = NOW()
-WHERE id = sqlc.arg('id')
+WHERE id = sqlc.arg('id') AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SetAddressActive :exec
@@ -74,12 +76,14 @@ RETURNING *;
 UPDATE addresses
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: DeleteAddress :exec
--- Hard delete.
-DELETE FROM addresses
-WHERE id = $1;
+-- Soft delete: sets deleted_at; every other query skips the row.
+UPDATE addresses
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetAddressStats :one
 SELECT
@@ -89,11 +93,13 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('day', NOW())) AS created_today,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
-FROM addresses;
+FROM addresses
+WHERE deleted_at IS NULL;
 
 -- name: CountAddressesByAddressType :many
 SELECT p.id AS address_type_id, p.name AS address_type_name, COUNT(c.id) AS addresses_count
 FROM address_types p
-LEFT JOIN addresses c ON c.address_type_id = p.id
+LEFT JOIN addresses c ON c.address_type_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY addresses_count DESC, p.name;

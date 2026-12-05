@@ -16,13 +16,14 @@ RETURNING *;
 -- name: GetReferenceVerificationByID :one
 SELECT *
 FROM reference_verifications
-WHERE id = $1;
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListReferenceVerifications :many
 -- Paginated list. All filters are optional (pass NULL to skip).
 SELECT *
 FROM reference_verifications
-WHERE (sqlc.narg('employee_id')::int IS NULL OR employee_id = sqlc.narg('employee_id'))
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('employee_id')::int IS NULL OR employee_id = sqlc.narg('employee_id'))
   AND (sqlc.narg('verification_status_id')::int IS NULL OR verification_status_id = sqlc.narg('verification_status_id'))
   AND (sqlc.narg('is_initiated')::boolean IS NULL OR (initiated_at IS NOT NULL) = sqlc.narg('is_initiated'))
 ORDER BY created_at DESC, id DESC
@@ -32,7 +33,8 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- Total rows for the same filters as ListReferenceVerifications (for pagination metadata).
 SELECT COUNT(*)
 FROM reference_verifications
-WHERE (sqlc.narg('employee_id')::int IS NULL OR employee_id = sqlc.narg('employee_id'))
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('employee_id')::int IS NULL OR employee_id = sqlc.narg('employee_id'))
   AND (sqlc.narg('verification_status_id')::int IS NULL OR verification_status_id = sqlc.narg('verification_status_id'))
   AND (sqlc.narg('is_initiated')::boolean IS NULL OR (initiated_at IS NOT NULL) = sqlc.narg('is_initiated'));
 
@@ -44,13 +46,15 @@ SET employee_id = COALESCE(sqlc.narg('employee_id'), employee_id),
     client_review = COALESCE(sqlc.narg('client_review'), client_review),
     initiated_at = COALESCE(sqlc.narg('initiated_at'), initiated_at),
     updated_at = NOW()
-WHERE id = sqlc.arg('id')
+WHERE id = sqlc.arg('id') AND deleted_at IS NULL
 RETURNING *;
 
 -- name: DeleteReferenceVerification :exec
--- Hard delete.
-DELETE FROM reference_verifications
-WHERE id = $1;
+-- Soft delete: sets deleted_at; every other query skips the row.
+UPDATE reference_verifications
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetReferenceVerificationStats :one
 SELECT
@@ -60,17 +64,19 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('day', NOW())) AS created_today,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
-FROM reference_verifications;
+FROM reference_verifications
+WHERE deleted_at IS NULL;
 
 -- name: CountReferenceVerificationsByStatus :many
 SELECT p.id AS verification_status_id, p.title AS verification_status_title, COUNT(c.id) AS reference_verifications_count
 FROM verification_statuses p
-LEFT JOIN reference_verifications c ON c.verification_status_id = p.id
+LEFT JOIN reference_verifications c ON c.verification_status_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.title
 ORDER BY reference_verifications_count DESC, p.title;
 
 -- name: GetReferenceVerificationsByEmployee :many
 SELECT *
 FROM reference_verifications
-WHERE employee_id = $1
+WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC;

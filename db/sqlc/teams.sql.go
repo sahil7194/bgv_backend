@@ -14,7 +14,8 @@ import (
 const countTeams = `-- name: CountTeams :one
 SELECT COUNT(*)
 FROM teams
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::boolean IS NULL OR is_active = $2)
 `
@@ -39,7 +40,7 @@ INSERT INTO teams (
 ) VALUES (
     $1
 )
-RETURNING id, name, is_active, created_at, updated_at
+RETURNING id, name, is_active, created_at, updated_at, deleted_at
 `
 
 // ==========================================
@@ -54,25 +55,28 @@ func (q *Queries) CreateTeam(ctx context.Context, name string) (Team, error) {
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteTeam = `-- name: DeleteTeam :exec
-DELETE FROM teams
-WHERE id = $1
+UPDATE teams
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteTeam(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteTeam, id)
 	return err
 }
 
 const getTeamByID = `-- name: GetTeamByID :one
-SELECT id, name, is_active, created_at, updated_at
+SELECT id, name, is_active, created_at, updated_at, deleted_at
 FROM teams
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetTeamByID(ctx context.Context, id int32) (Team, error) {
@@ -84,6 +88,7 @@ func (q *Queries) GetTeamByID(ctx context.Context, id int32) (Team, error) {
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -97,6 +102,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM teams
+WHERE deleted_at IS NULL
 `
 
 type GetTeamStatsRow struct {
@@ -123,9 +129,10 @@ func (q *Queries) GetTeamStats(ctx context.Context) (GetTeamStatsRow, error) {
 }
 
 const listTeams = `-- name: ListTeams :many
-SELECT id, name, is_active, created_at, updated_at
+SELECT id, name, is_active, created_at, updated_at, deleted_at
 FROM teams
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::boolean IS NULL OR is_active = $2)
 ORDER BY name, id
@@ -160,6 +167,7 @@ func (q *Queries) ListTeams(ctx context.Context, arg ListTeamsParams) ([]Team, e
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -175,7 +183,7 @@ const setTeamActive = `-- name: SetTeamActive :exec
 UPDATE teams
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetTeamActiveParams struct {
@@ -193,8 +201,8 @@ const updateTeam = `-- name: UpdateTeam :one
 UPDATE teams
 SET name = COALESCE($1, name),
     updated_at = NOW()
-WHERE id = $2
-RETURNING id, name, is_active, created_at, updated_at
+WHERE id = $2 AND deleted_at IS NULL
+RETURNING id, name, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateTeamParams struct {
@@ -212,6 +220,7 @@ func (q *Queries) UpdateTeam(ctx context.Context, arg UpdateTeamParams) (Team, e
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

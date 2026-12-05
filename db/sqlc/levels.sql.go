@@ -14,7 +14,8 @@ import (
 const countLevels = `-- name: CountLevels :one
 SELECT COUNT(*)
 FROM levels
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::int IS NULL OR team_id = $2)
   AND ($3::boolean IS NULL OR is_active = $3)
@@ -37,7 +38,8 @@ func (q *Queries) CountLevels(ctx context.Context, arg CountLevelsParams) (int64
 const countLevelsByTeam = `-- name: CountLevelsByTeam :many
 SELECT p.id AS team_id, p.name AS team_name, COUNT(c.id) AS levels_count
 FROM teams p
-LEFT JOIN levels c ON c.team_id = p.id
+LEFT JOIN levels c ON c.team_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY levels_count DESC, p.name
 `
@@ -76,7 +78,7 @@ INSERT INTO levels (
 ) VALUES (
     $1, $2
 )
-RETURNING id, name, team_id, is_active, created_at, updated_at
+RETURNING id, name, team_id, is_active, created_at, updated_at, deleted_at
 `
 
 type CreateLevelParams struct {
@@ -97,25 +99,28 @@ func (q *Queries) CreateLevel(ctx context.Context, arg CreateLevelParams) (Level
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteLevel = `-- name: DeleteLevel :exec
-DELETE FROM levels
-WHERE id = $1
+UPDATE levels
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteLevel(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteLevel, id)
 	return err
 }
 
 const getLevelByID = `-- name: GetLevelByID :one
-SELECT id, name, team_id, is_active, created_at, updated_at
+SELECT id, name, team_id, is_active, created_at, updated_at, deleted_at
 FROM levels
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetLevelByID(ctx context.Context, id int32) (Level, error) {
@@ -128,6 +133,7 @@ func (q *Queries) GetLevelByID(ctx context.Context, id int32) (Level, error) {
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -141,6 +147,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM levels
+WHERE deleted_at IS NULL
 `
 
 type GetLevelStatsRow struct {
@@ -167,9 +174,10 @@ func (q *Queries) GetLevelStats(ctx context.Context) (GetLevelStatsRow, error) {
 }
 
 const listLevels = `-- name: ListLevels :many
-SELECT id, name, team_id, is_active, created_at, updated_at
+SELECT id, name, team_id, is_active, created_at, updated_at, deleted_at
 FROM levels
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR name ILIKE '%' || $1 || '%')
   AND ($2::int IS NULL OR team_id = $2)
   AND ($3::boolean IS NULL OR is_active = $3)
@@ -208,6 +216,7 @@ func (q *Queries) ListLevels(ctx context.Context, arg ListLevelsParams) ([]Level
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -223,7 +232,7 @@ const setLevelActive = `-- name: SetLevelActive :exec
 UPDATE levels
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetLevelActiveParams struct {
@@ -242,8 +251,8 @@ UPDATE levels
 SET name = COALESCE($1, name),
     team_id = COALESCE($2, team_id),
     updated_at = NOW()
-WHERE id = $3
-RETURNING id, name, team_id, is_active, created_at, updated_at
+WHERE id = $3 AND deleted_at IS NULL
+RETURNING id, name, team_id, is_active, created_at, updated_at, deleted_at
 `
 
 type UpdateLevelParams struct {
@@ -263,6 +272,7 @@ func (q *Queries) UpdateLevel(ctx context.Context, arg UpdateLevelParams) (Level
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

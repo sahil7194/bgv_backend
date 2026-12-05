@@ -14,7 +14,8 @@ import (
 const countReferenceVerifications = `-- name: CountReferenceVerifications :one
 SELECT COUNT(*)
 FROM reference_verifications
-WHERE ($1::int IS NULL OR employee_id = $1)
+WHERE deleted_at IS NULL
+  AND ($1::int IS NULL OR employee_id = $1)
   AND ($2::int IS NULL OR verification_status_id = $2)
   AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
 `
@@ -36,7 +37,8 @@ func (q *Queries) CountReferenceVerifications(ctx context.Context, arg CountRefe
 const countReferenceVerificationsByStatus = `-- name: CountReferenceVerificationsByStatus :many
 SELECT p.id AS verification_status_id, p.title AS verification_status_title, COUNT(c.id) AS reference_verifications_count
 FROM verification_statuses p
-LEFT JOIN reference_verifications c ON c.verification_status_id = p.id
+LEFT JOIN reference_verifications c ON c.verification_status_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.title
 ORDER BY reference_verifications_count DESC, p.title
 `
@@ -77,7 +79,7 @@ INSERT INTO reference_verifications (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 `
 
 type CreateReferenceVerificationParams struct {
@@ -106,25 +108,28 @@ func (q *Queries) CreateReferenceVerification(ctx context.Context, arg CreateRef
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const deleteReferenceVerification = `-- name: DeleteReferenceVerification :exec
-DELETE FROM reference_verifications
-WHERE id = $1
+UPDATE reference_verifications
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteReferenceVerification(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteReferenceVerification, id)
 	return err
 }
 
 const getReferenceVerificationByID = `-- name: GetReferenceVerificationByID :one
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM reference_verifications
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetReferenceVerificationByID(ctx context.Context, id int32) (ReferenceVerification, error) {
@@ -138,6 +143,7 @@ func (q *Queries) GetReferenceVerificationByID(ctx context.Context, id int32) (R
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -151,6 +157,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM reference_verifications
+WHERE deleted_at IS NULL
 `
 
 type GetReferenceVerificationStatsRow struct {
@@ -177,9 +184,9 @@ func (q *Queries) GetReferenceVerificationStats(ctx context.Context) (GetReferen
 }
 
 const getReferenceVerificationsByEmployee = `-- name: GetReferenceVerificationsByEmployee :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM reference_verifications
-WHERE employee_id = $1
+WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC
 `
 
@@ -200,6 +207,7 @@ func (q *Queries) GetReferenceVerificationsByEmployee(ctx context.Context, emplo
 			&i.InitiatedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -212,9 +220,10 @@ func (q *Queries) GetReferenceVerificationsByEmployee(ctx context.Context, emplo
 }
 
 const listReferenceVerifications = `-- name: ListReferenceVerifications :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 FROM reference_verifications
-WHERE ($1::int IS NULL OR employee_id = $1)
+WHERE deleted_at IS NULL
+  AND ($1::int IS NULL OR employee_id = $1)
   AND ($2::int IS NULL OR verification_status_id = $2)
   AND ($3::boolean IS NULL OR (initiated_at IS NOT NULL) = $3)
 ORDER BY created_at DESC, id DESC
@@ -253,6 +262,7 @@ func (q *Queries) ListReferenceVerifications(ctx context.Context, arg ListRefere
 			&i.InitiatedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -271,8 +281,8 @@ SET employee_id = COALESCE($1, employee_id),
     client_review = COALESCE($3, client_review),
     initiated_at = COALESCE($4, initiated_at),
     updated_at = NOW()
-WHERE id = $5
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at
+WHERE id = $5 AND deleted_at IS NULL
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
 `
 
 type UpdateReferenceVerificationParams struct {
@@ -301,6 +311,7 @@ func (q *Queries) UpdateReferenceVerification(ctx context.Context, arg UpdateRef
 		&i.InitiatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }

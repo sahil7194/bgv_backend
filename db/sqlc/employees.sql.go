@@ -14,7 +14,8 @@ import (
 const countEmployees = `-- name: CountEmployees :one
 SELECT COUNT(*)
 FROM employees
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR first_name ILIKE '%' || $1 || '%'
        OR last_name ILIKE '%' || $1 || '%'
        OR email ILIKE '%' || $1 || '%'
@@ -47,7 +48,8 @@ func (q *Queries) CountEmployees(ctx context.Context, arg CountEmployeesParams) 
 const countEmployeesByCompany = `-- name: CountEmployeesByCompany :many
 SELECT p.id AS company_id, p.name AS company_name, COUNT(c.id) AS employees_count
 FROM companies p
-LEFT JOIN employees c ON c.company_id = p.id
+LEFT JOIN employees c ON c.company_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY employees_count DESC, p.name
 `
@@ -81,7 +83,8 @@ func (q *Queries) CountEmployeesByCompany(ctx context.Context) ([]CountEmployees
 const countEmployeesByLot = `-- name: CountEmployeesByLot :many
 SELECT p.id AS lot_id, p.name AS lot_name, COUNT(c.id) AS employees_count
 FROM lots p
-LEFT JOIN employees c ON c.lot_id = p.id
+LEFT JOIN employees c ON c.lot_id = p.id AND c.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
 GROUP BY p.id, p.name
 ORDER BY employees_count DESC, p.name
 `
@@ -191,11 +194,13 @@ func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) 
 }
 
 const deleteEmployee = `-- name: DeleteEmployee :exec
-DELETE FROM employees
-WHERE id = $1
+UPDATE employees
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-// Hard delete.
+// Soft delete: sets deleted_at; every other query skips the row.
 func (q *Queries) DeleteEmployee(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteEmployee, id)
 	return err
@@ -205,7 +210,7 @@ const getEmployeeByEmail = `-- name: GetEmployeeByEmail :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
        company_id, lot_id, is_active, created_at, updated_at
 FROM employees
-WHERE email = $1
+WHERE email = $1 AND deleted_at IS NULL
 `
 
 type GetEmployeeByEmailRow struct {
@@ -246,7 +251,7 @@ func (q *Queries) GetEmployeeByEmail(ctx context.Context, email string) (GetEmpl
 const getEmployeeByEmailForAuth = `-- name: GetEmployeeByEmailForAuth :one
 SELECT id, email, password, is_active
 FROM employees
-WHERE email = $1
+WHERE email = $1 AND deleted_at IS NULL
 `
 
 type GetEmployeeByEmailForAuthRow struct {
@@ -271,7 +276,7 @@ func (q *Queries) GetEmployeeByEmailForAuth(ctx context.Context, email string) (
 const getEmployeeByID = `-- name: GetEmployeeByID :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
 FROM employees
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type GetEmployeeByIDRow struct {
@@ -318,6 +323,7 @@ SELECT
     COUNT(*) FILTER (WHERE created_at >= date_trunc('week', NOW())) AS created_this_week,
     COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW())) AS created_this_month
 FROM employees
+WHERE deleted_at IS NULL
 `
 
 type GetEmployeeStatsRow struct {
@@ -346,7 +352,8 @@ func (q *Queries) GetEmployeeStats(ctx context.Context) (GetEmployeeStatsRow, er
 const listEmployees = `-- name: ListEmployees :many
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
 FROM employees
-WHERE ($1::text IS NULL
+WHERE deleted_at IS NULL
+  AND ($1::text IS NULL
        OR first_name ILIKE '%' || $1 || '%'
        OR last_name ILIKE '%' || $1 || '%'
        OR email ILIKE '%' || $1 || '%'
@@ -427,7 +434,7 @@ const setEmployeeActive = `-- name: SetEmployeeActive :exec
 UPDATE employees
 SET is_active = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type SetEmployeeActiveParams struct {
@@ -452,7 +459,7 @@ SET first_name = COALESCE($1, first_name),
     company_id = COALESCE($7, company_id),
     lot_id = COALESCE($8, lot_id),
     updated_at = NOW()
-WHERE id = $9
+WHERE id = $9 AND deleted_at IS NULL
 RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at
 `
 
@@ -518,7 +525,7 @@ const updateEmployeePassword = `-- name: UpdateEmployeePassword :exec
 UPDATE employees
 SET password = $2,
     updated_at = NOW()
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 `
 
 type UpdateEmployeePasswordParams struct {
