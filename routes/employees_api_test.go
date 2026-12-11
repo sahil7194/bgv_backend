@@ -38,7 +38,6 @@ func TestEmployeesAPI(t *testing.T) {
 		a.t = t
 		a.post(p, with(contractEmployee, "email", "TEST@user.com")).status(http.StatusConflict).fieldError("email")
 		a.post(p, with(contractEmployee, "email", "x@user.com", "company_id", nil)).status(http.StatusUnprocessableEntity).fieldError("company_id")
-		a.post(p, with(contractEmployee, "email", "x@user.com", "password", nil)).status(http.StatusUnprocessableEntity).fieldError("password")
 		a.post(p, with(contractEmployee, "email", "x@user.com", "date_of_birth", "31-02-1999")).status(http.StatusUnprocessableEntity).fieldError("date_of_birth")
 		a.post(p, with(contractEmployee, "email", "x@user.com", "lot_id", lot2)).status(http.StatusUnprocessableEntity).fieldError("lot_id")
 		a.post(p, with(contractEmployee, "email", "x@user.com", "company_id", 9999, "lot_id", nil)).status(http.StatusUnprocessableEntity).fieldError("company_id")
@@ -65,8 +64,8 @@ func TestEmployeesAPI(t *testing.T) {
 		// moving company while keeping a lot from the old company is rejected and rolled back
 		a.patch(a.path(p, id), map[string]any{"company_id": company}).status(http.StatusUnprocessableEntity).fieldError("lot_id")
 		a.get(a.path(p, id)).status(http.StatusOK).expect("company.id", company2)
-		a.patch(a.path(p, id), map[string]any{"password": "x"}).status(http.StatusUnprocessableEntity).fieldError("password")
-		a.patch(a.path(p, id), map[string]any{"password": "new@pass12", "is_active": false}).status(http.StatusOK).expect("is_active", false)
+		// Employees have no password: one sent is ignored.
+		a.patch(a.path(p, id), map[string]any{"password": "x", "is_active": false}).status(http.StatusOK).expect("is_active", false)
 		a.put(p+"/9999", map[string]any{"first_name": "x"}).status(http.StatusNotFound)
 	})
 

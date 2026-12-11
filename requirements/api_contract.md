@@ -441,7 +441,7 @@
 ]
 
 
-//create and update employees 
+//create and update employees (no password: employees don't sign in)
 {
 "first_name" :"test",
     "last_name" :"test",
@@ -449,13 +449,13 @@
     "date_of_birth" : "30-08-1999",
     "email": "test@user.com",
     "mobile" : 1234567890,
-    "password": "test@123",
     "is_active": true,
     "company_id: 1
     "lot_id": 1
 }
 
 //list of employees 
+// filters: search, company_id, lot_id, is_active, check_status (overall check status, see verification summary)
 [
 {
 "id":1,
@@ -465,7 +465,6 @@
     "date_of_birth" : "30-08-1999",
     "email": "test@user.com",
     "mobile" : 1234567890,
-    "password": "test@123",
     "is_active": true,
     "company_id: {
      "id" : 1,
@@ -750,3 +749,19 @@ response
    "content_type": "application/pdf"
 }
 GET /api/uploads/{name}   the file itself (path without "uploads/" is the name)
+
+// Verification summary (signed in)
+GET /api/verification-summary?company_id=&lot_id=&employee_ids=1,2,3
+Statuses, best to worst: cleared, closed, initiated, in_progress, on_hold, insufficient,
+discrepancy; not_started = no record yet. A check's status is the worst of its records,
+an employee's overall status the worst of their checks. Mapped from the
+verification status's type (pending, in_progress, on_hold, insufficient, closed).
+response
+{
+   "employees": 48,
+   "overall": {"not_started": 2, "cleared": 33, "closed": 0, "initiated": 6, "in_progress": 3,
+               "on_hold": 0, "insufficient": 2, "discrepancy": 2},
+   "items": [   // only for employee_ids (at most 100)
+     {"employee_id": 1, "overall": "in_progress", "checks": {"identity": "cleared", "address": "in_progress"}}
+   ]
+}

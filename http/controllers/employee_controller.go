@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	db "backend_bgv/db/sqlc"
@@ -62,14 +63,24 @@ func checkLotCompany(ctx context.Context, q *db.Queries, e db.GetEmployeeByIDRow
 	return nil
 }
 
-// Index GET /api/employees?search=&company_id=&lot_id=&is_active=&trashed=&page=&per_page=
+// Index GET /api/employees?search=&company_id=&lot_id=&is_active=&check_status=&trashed=&page=&per_page=
+// check_status is the overall verification status (see checkStatuses), e.g. in_progress.
 func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
+	var checkRankParam pgtype.Int4
+	if v := r.URL.Query().Get("check_status"); v != "" {
+		if rank, ok := checkRank(v); ok {
+			checkRankParam = pgtype.Int4{Int32: rank, Valid: true}
+		} else {
+			lq.errs["check_status"] = "check_status must be one of " + strings.Join(checkStatuses, ", ")
+		}
+	}
 	p := db.ListEmployeesParams{
 		Search:    lq.Text("search"),
 		CompanyID: lq.Int4("company_id"),
 		LotID:     lq.Int4("lot_id"),
 		IsActive:  lq.Bool("is_active"),
+		CheckRank: checkRankParam,
 		Trashed:   lq.Trashed(),
 		Limit:     lq.Limit(),
 		Offset:    lq.Offset(),
@@ -82,7 +93,7 @@ func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "list employees", err)
 		return
 	}
-	total, err := c.q.CountEmployees(r.Context(), db.CountEmployeesParams{Search: p.Search, CompanyID: p.CompanyID, LotID: p.LotID, IsActive: p.IsActive, Trashed: p.Trashed})
+	total, err := c.q.CountEmployees(r.Context(), db.CountEmployeesParams{Search: p.Search, CompanyID: p.CompanyID, LotID: p.LotID, IsActive: p.IsActive, CheckRank: p.CheckRank, Trashed: p.Trashed})
 	if err != nil {
 		serverError(w, "count employees", err)
 		return
@@ -106,14 +117,8 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req, func() map[string]string { return req.Validate(false) }) {
 		return
 	}
-	hash, err := utils.HashPassword(*req.Password)
-	if err != nil {
-		serverError(w, "hash password", err)
-		return
-	}
-
 	var e db.GetEmployeeByIDRow
-	err = c.inTx(r.Context(), func(q *db.Queries) error {
+	err := c.inTx(r.Context(), func(q *db.Queries) error {
 		row, err := q.CreateEmployee(r.Context(), db.CreateEmployeeParams{
 			FirstName:   *req.FirstName,
 			LastName:    optText(req.LastName),
@@ -121,7 +126,6 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 			DateOfBirth: optDate(req.DOB()),
 			Email:       *req.Email,
 			Mobile:      optText(req.MobileString()),
-			Password:    hash,
 			CompanyID:   req.CompanyID.Int32(),
 			LotID:       optInt4(req.LotID),
 		})
@@ -158,8 +162,7 @@ func (c *EmployeeController) Show(w http.ResponseWriter, r *http.Request) {
 	c.respond(w, r, http.StatusOK, "employee fetched successfully", e)
 }
 
-// Update PUT|PATCH /api/employees/{id} — omitted fields keep their current value;
-// password is only changed when provided.
+// Update PUT|PATCH /api/employees/{id} — omitted fields keep their current value.
 func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -169,15 +172,6 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req, func() map[string]string { return req.Validate(true) }) {
 		return
 	}
-	var hash string
-	if req.Password != nil && *req.Password != "" {
-		var err error
-		if hash, err = utils.HashPassword(*req.Password); err != nil {
-			serverError(w, "hash password", err)
-			return
-		}
-	}
-
 	var e db.GetEmployeeByIDRow
 	err := c.inTx(r.Context(), func(q *db.Queries) error {
 		row, err := q.UpdateEmployee(r.Context(), db.UpdateEmployeeParams{
@@ -195,11 +189,6 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		e = db.GetEmployeeByIDRow(row)
-		if hash != "" {
-			if err := q.UpdateEmployeePassword(r.Context(), db.UpdateEmployeePasswordParams{ID: id, Password: hash}); err != nil {
-				return err
-			}
-		}
 		if req.IsActive != nil && *req.IsActive != e.IsActive {
 			e.IsActive = *req.IsActive
 			if err := q.SetEmployeeActive(r.Context(), db.SetEmployeeActiveParams{ID: id, IsActive: *req.IsActive}); err != nil {

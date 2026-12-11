@@ -18,7 +18,7 @@ func TestVerificationFieldsAPI(t *testing.T) {
 	a := newAPI(t)
 	company := newCompany(a, "Acme")
 	employee := a.createID("/api/employees", map[string]any{
-		"first_name": "Asha", "email": "asha@user.com", "password": "asha@1234", "company_id": company,
+		"first_name": "Asha", "email": "asha@user.com", "company_id": company,
 	})
 	status := a.createID("/api/verification-statuses", map[string]any{"title": "Pending"})
 	district := newDistrict(a, "Pune")

@@ -20,9 +20,10 @@ type PersonFields struct {
 	IsActive    *bool       `json:"is_active"`
 }
 
-// validate checks the shared fields; on create (partial=false) first_name,
-// email and password are required.
-func (p *PersonFields) validate(errs Errors, partial bool) {
+// validate checks the shared fields; on create (partial=false) first_name and
+// email are required, and password too when withPassword is set (users sign in,
+// employees don't: their password is ignored).
+func (p *PersonFields) validate(errs Errors, partial, withPassword bool) {
 	str(errs, "first_name", p.FirstName, !partial, 100)
 	str(errs, "last_name", p.LastName, false, 100)
 
@@ -60,6 +61,10 @@ func (p *PersonFields) validate(errs Errors, partial bool) {
 		}
 	}
 
+	if !withPassword {
+		p.Password = nil
+		return
+	}
 	switch {
 	case p.Password == nil || *p.Password == "":
 		if !partial {
@@ -112,13 +117,13 @@ type UserRequest struct {
 
 func (r *UserRequest) Validate(partial bool) Errors {
 	errs := Errors{}
-	r.validate(errs, partial)
+	r.validate(errs, partial, true)
 	id(errs, "team_id", r.TeamID, false)
 	id(errs, "level_id", r.LevelID, false)
 	return errs
 }
 
-// EmployeeRequest is the create/update body for /api/employees.
+// EmployeeRequest is the create/update body for /api/employees. Employees have no password.
 type EmployeeRequest struct {
 	PersonFields
 	CompanyID *ID `json:"company_id"`
@@ -127,7 +132,7 @@ type EmployeeRequest struct {
 
 func (r *EmployeeRequest) Validate(partial bool) Errors {
 	errs := Errors{}
-	r.validate(errs, partial)
+	r.validate(errs, partial, false)
 	id(errs, "company_id", r.CompanyID, !partial)
 	id(errs, "lot_id", r.LotID, false)
 	return errs

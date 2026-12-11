@@ -197,7 +197,7 @@ type Employee struct {
 	DateOfBirth pgtype.Date      `json:"date_of_birth"`
 	Email       string           `json:"email"`
 	Mobile      pgtype.Text      `json:"mobile"`
-	Password    string           `json:"password"`
+	Password    pgtype.Text      `json:"password"`
 	CompanyID   int32            `json:"company_id"`
 	LotID       pgtype.Int4      `json:"lot_id"`
 	IsActive    bool             `json:"is_active"`
@@ -458,6 +458,12 @@ type User struct {
 	CreatedAt   pgtype.Timestamp `json:"created_at"`
 	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
 	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
+}
+
+type VerificationCheckRank struct {
+	Kind       string `json:"kind"`
+	EmployeeID int32  `json:"employee_id"`
+	Rank       int32  `json:"rank"`
 }
 
 type VerificationStatus struct {

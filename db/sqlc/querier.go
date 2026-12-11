@@ -40,6 +40,7 @@ type Querier interface {
 	CountEmployees(ctx context.Context, arg CountEmployeesParams) (int64, error)
 	CountEmployeesByCompany(ctx context.Context) ([]CountEmployeesByCompanyRow, error)
 	CountEmployeesByLot(ctx context.Context) ([]CountEmployeesByLotRow, error)
+	CountEmployeesInScope(ctx context.Context, arg CountEmployeesInScopeParams) (int64, error)
 	// Total rows for the same filters as ListEmploymentVerifications (for pagination metadata).
 	CountEmploymentVerifications(ctx context.Context, arg CountEmploymentVerificationsParams) (int64, error)
 	CountEmploymentVerificationsByStatus(ctx context.Context) ([]CountEmploymentVerificationsByStatusRow, error)
@@ -223,6 +224,8 @@ type Querier interface {
 	DeleteUser(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteVerificationStatus(ctx context.Context, id int32) error
+	// Worst rank per employee and check type, for the employees in scope (verification summary).
+	EmployeeCheckRanks(ctx context.Context, arg EmployeeCheckRanksParams) ([]EmployeeCheckRanksRow, error)
 	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteAddress(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
@@ -530,7 +533,6 @@ type Querier interface {
 	UpdateEducationVerification(ctx context.Context, arg UpdateEducationVerificationParams) (EducationVerification, error)
 	// Partial update: NULL params keep the existing value.
 	UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) (UpdateEmployeeRow, error)
-	UpdateEmployeePassword(ctx context.Context, arg UpdateEmployeePasswordParams) error
 	// Partial update: NULL params keep the existing value.
 	UpdateEmploymentVerification(ctx context.Context, arg UpdateEmploymentVerificationParams) (EmploymentVerification, error)
 	// Partial update: NULL params keep the existing value.

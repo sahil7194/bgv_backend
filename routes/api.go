@@ -97,6 +97,8 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	resource(mux, auth, "/api/icr-verifications", controllers.NewIcrVerificationController(pool, q))
 	resource(mux, auth, "/api/document-verifications", controllers.NewDocumentVerificationController(pool, q))
 
+	mux.Handle("GET /api/verification-summary", auth(http.HandlerFunc(controllers.NewVerificationSummaryController(pool, q).Index)))
+
 	// Verification files: the returned path goes in a verification's *_file columns.
 	uploads := controllers.NewUploadController(cfg.UploadDir, cfg.UploadMaxMB)
 	mux.Handle("POST /api/uploads", auth(http.HandlerFunc(uploads.Store)))

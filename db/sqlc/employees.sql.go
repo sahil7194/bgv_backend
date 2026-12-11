@@ -27,6 +27,9 @@ WHERE CASE $1::text
   AND ($3::int IS NULL OR company_id = $3)
   AND ($4::int IS NULL OR lot_id = $4)
   AND ($5::boolean IS NULL OR is_active = $5)
+  -- Overall check status: worst rank in verification_check_ranks, 0 = no checks yet.
+  AND ($6::int IS NULL
+       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = $6)
 `
 
 type CountEmployeesParams struct {
@@ -35,6 +38,7 @@ type CountEmployeesParams struct {
 	CompanyID pgtype.Int4 `json:"company_id"`
 	LotID     pgtype.Int4 `json:"lot_id"`
 	IsActive  pgtype.Bool `json:"is_active"`
+	CheckRank pgtype.Int4 `json:"check_rank"`
 }
 
 // Total rows for the same filters as ListEmployees (for pagination metadata).
@@ -45,6 +49,7 @@ func (q *Queries) CountEmployees(ctx context.Context, arg CountEmployeesParams) 
 		arg.CompanyID,
 		arg.LotID,
 		arg.IsActive,
+		arg.CheckRank,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -121,6 +126,26 @@ func (q *Queries) CountEmployeesByLot(ctx context.Context) ([]CountEmployeesByLo
 	return items, nil
 }
 
+const countEmployeesInScope = `-- name: CountEmployeesInScope :one
+SELECT COUNT(*)
+FROM employees
+WHERE deleted_at IS NULL
+  AND ($1::int IS NULL OR company_id = $1)
+  AND ($2::int IS NULL OR lot_id = $2)
+`
+
+type CountEmployeesInScopeParams struct {
+	CompanyID pgtype.Int4 `json:"company_id"`
+	LotID     pgtype.Int4 `json:"lot_id"`
+}
+
+func (q *Queries) CountEmployeesInScope(ctx context.Context, arg CountEmployeesInScopeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countEmployeesInScope, arg.CompanyID, arg.LotID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createEmployee = `-- name: CreateEmployee :one
 
 INSERT INTO employees (
@@ -130,11 +155,10 @@ INSERT INTO employees (
     date_of_birth,
     email,
     mobile,
-    password,
     company_id,
     lot_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9
+    $1, $2, $3, $4, $5, $6, $7, $8
 )
 RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
 `
@@ -146,7 +170,6 @@ type CreateEmployeeParams struct {
 	DateOfBirth pgtype.Date `json:"date_of_birth"`
 	Email       string      `json:"email"`
 	Mobile      pgtype.Text `json:"mobile"`
-	Password    string      `json:"password"`
 	CompanyID   int32       `json:"company_id"`
 	LotID       pgtype.Int4 `json:"lot_id"`
 }
@@ -178,7 +201,6 @@ func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) 
 		arg.DateOfBirth,
 		arg.Email,
 		arg.Mobile,
-		arg.Password,
 		arg.CompanyID,
 		arg.LotID,
 	)
@@ -212,6 +234,47 @@ WHERE id = $1 AND deleted_at IS NULL
 func (q *Queries) DeleteEmployee(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deleteEmployee, id)
 	return err
+}
+
+const employeeCheckRanks = `-- name: EmployeeCheckRanks :many
+SELECT r.employee_id, r.kind, MAX(r.rank)::int AS rank
+FROM verification_check_ranks r
+JOIN employees e ON e.id = r.employee_id AND e.deleted_at IS NULL
+WHERE ($1::int IS NULL OR e.company_id = $1)
+  AND ($2::int IS NULL OR e.lot_id = $2)
+GROUP BY r.employee_id, r.kind
+`
+
+type EmployeeCheckRanksParams struct {
+	CompanyID pgtype.Int4 `json:"company_id"`
+	LotID     pgtype.Int4 `json:"lot_id"`
+}
+
+type EmployeeCheckRanksRow struct {
+	EmployeeID int32  `json:"employee_id"`
+	Kind       string `json:"kind"`
+	Rank       int32  `json:"rank"`
+}
+
+// Worst rank per employee and check type, for the employees in scope (verification summary).
+func (q *Queries) EmployeeCheckRanks(ctx context.Context, arg EmployeeCheckRanksParams) ([]EmployeeCheckRanksRow, error) {
+	rows, err := q.db.Query(ctx, employeeCheckRanks, arg.CompanyID, arg.LotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EmployeeCheckRanksRow{}
+	for rows.Next() {
+		var i EmployeeCheckRanksRow
+		if err := rows.Scan(&i.EmployeeID, &i.Kind, &i.Rank); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const forceDeleteEmployee = `-- name: ForceDeleteEmployee :execrows
@@ -279,10 +342,10 @@ WHERE email = $1 AND deleted_at IS NULL
 `
 
 type GetEmployeeByEmailForAuthRow struct {
-	ID       int32  `json:"id"`
-	Email    string `json:"email"`
-	Password string `json:"password"`
-	IsActive bool   `json:"is_active"`
+	ID       int32       `json:"id"`
+	Email    string      `json:"email"`
+	Password pgtype.Text `json:"password"`
+	IsActive bool        `json:"is_active"`
 }
 
 func (q *Queries) GetEmployeeByEmailForAuth(ctx context.Context, email string) (GetEmployeeByEmailForAuthRow, error) {
@@ -435,8 +498,11 @@ WHERE CASE $1::text
   AND ($3::int IS NULL OR company_id = $3)
   AND ($4::int IS NULL OR lot_id = $4)
   AND ($5::boolean IS NULL OR is_active = $5)
+  -- Overall check status: worst rank in verification_check_ranks, 0 = no checks yet.
+  AND ($6::int IS NULL
+       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = $6)
 ORDER BY created_at DESC, id DESC
-LIMIT $7 OFFSET $6
+LIMIT $8 OFFSET $7
 `
 
 type ListEmployeesParams struct {
@@ -445,6 +511,7 @@ type ListEmployeesParams struct {
 	CompanyID pgtype.Int4 `json:"company_id"`
 	LotID     pgtype.Int4 `json:"lot_id"`
 	IsActive  pgtype.Bool `json:"is_active"`
+	CheckRank pgtype.Int4 `json:"check_rank"`
 	Offset    int32       `json:"offset"`
 	Limit     int32       `json:"limit"`
 }
@@ -474,6 +541,7 @@ func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([
 		arg.CompanyID,
 		arg.LotID,
 		arg.IsActive,
+		arg.CheckRank,
 		arg.Offset,
 		arg.Limit,
 	)
@@ -616,21 +684,4 @@ func (q *Queries) UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) 
 		&i.DeletedAt,
 	)
 	return i, err
-}
-
-const updateEmployeePassword = `-- name: UpdateEmployeePassword :exec
-UPDATE employees
-SET password = $2,
-    updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL
-`
-
-type UpdateEmployeePasswordParams struct {
-	ID       int32  `json:"id"`
-	Password string `json:"password"`
-}
-
-func (q *Queries) UpdateEmployeePassword(ctx context.Context, arg UpdateEmployeePasswordParams) error {
-	_, err := q.db.Exec(ctx, updateEmployeePassword, arg.ID, arg.Password)
-	return err
 }
