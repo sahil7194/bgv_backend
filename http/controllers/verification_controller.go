@@ -2,8 +2,13 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -30,11 +35,76 @@ type VerificationController struct {
 	base
 	singular string
 	plural   string
-	store    verificationStore
+	// Table name, for the type-specific columns in verificationFields.
+	table string
+	store verificationStore
 }
 
-func newVerificationController(pool *pgxpool.Pool, q *db.Queries, singular, plural string, store verificationStore) *VerificationController {
-	return &VerificationController{base: newBase(pool, q), singular: singular, plural: plural, store: store}
+func newVerificationController(pool *pgxpool.Pool, q *db.Queries, singular, plural, table string, store verificationStore) *VerificationController {
+	return &VerificationController{base: newBase(pool, q), singular: singular, plural: plural, table: table, store: store}
+}
+
+// dataCipher encrypts secret columns (PCC portal password). Set once by SetDataCipher.
+var dataCipher *utils.Cipher
+
+// SetDataCipher sets the cipher used for encrypted verification columns.
+func SetDataCipher(c *utils.Cipher) { dataCipher = c }
+
+const maxVerificationBody = 1 << 20
+
+// decodeVerification reads the body into req (shared columns) and the type-specific
+// columns. Writes a 400/422 and returns ok=false when the body is bad.
+func (c *VerificationController) decodeVerification(w http.ResponseWriter, r *http.Request, req *requests.VerificationRequest, partial bool) (map[string]any, bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxVerificationBody))
+	if err != nil {
+		utils.Error(w, http.StatusBadRequest, "request body is too large")
+		return nil, false
+	}
+	var body map[string]json.RawMessage
+	if len(raw) == 0 {
+		utils.Error(w, http.StatusBadRequest, "request body is empty")
+		return nil, false
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		utils.Error(w, http.StatusBadRequest, "request body must be a JSON object")
+		return nil, false
+	}
+	if err := json.Unmarshal(raw, req); err != nil {
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) && typeErr.Field != "" {
+			utils.Error(w, http.StatusBadRequest, fmt.Sprintf("field %q has an invalid type", typeErr.Field))
+		} else {
+			utils.Error(w, http.StatusBadRequest, "request body must be valid JSON")
+		}
+		return nil, false
+	}
+	errs := req.Validate(partial)
+	values, fieldErrs, err := parseFields(c.table, body, dataCipher)
+	if err != nil {
+		serverError(w, "encrypt "+c.singular, err)
+		return nil, false
+	}
+	for k, v := range fieldErrs {
+		errs[k] = v
+	}
+	if len(errs) > 0 {
+		utils.ValidationError(w, errs)
+		return nil, false
+	}
+	return values, true
+}
+
+// save runs write (the shared columns) and stores the type-specific values in one transaction.
+func (c *VerificationController) save(ctx context.Context, values map[string]any, write func(q *db.Queries) (db.IdentityVerification, error)) (db.IdentityVerification, error) {
+	var v db.IdentityVerification
+	err := pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
+		var err error
+		if v, err = write(c.q.WithTx(tx)); err != nil {
+			return err
+		}
+		return writeFields(ctx, tx, c.table, v.ID, values)
+	})
+	return v, err
 }
 
 type verificationRefs struct{ statuses, employees refCache }
@@ -55,13 +125,19 @@ func (c *VerificationController) toResource(ctx context.Context, refs verificati
 	return res, nil
 }
 
+// respond writes one record with its type-specific columns, secrets included.
 func (c *VerificationController) respond(w http.ResponseWriter, r *http.Request, status int, msg string, v db.IdentityVerification) {
 	res, err := c.toResource(r.Context(), newVerificationRefs(), v)
 	if err != nil {
 		serverError(w, c.singular+" resource", err)
 		return
 	}
-	utils.Success(w, status, msg, res)
+	fields, err := readFields(r.Context(), c.pool, c.table, []int32{v.ID}, true, dataCipher)
+	if err != nil {
+		serverError(w, c.singular+" fields", err)
+		return
+	}
+	utils.Success(w, status, msg, verificationOut{base: res, fields: fields[v.ID]})
 }
 
 func optTimestamp(s *string) pgtype.Timestamp {
@@ -101,15 +177,25 @@ func (c *VerificationController) Index(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "count "+c.plural, err)
 		return
 	}
+	ids := make([]int32, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	// Lists never carry secrets.
+	fields, err := readFields(r.Context(), c.pool, c.table, ids, false, dataCipher)
+	if err != nil {
+		serverError(w, "list "+c.plural+" fields", err)
+		return
+	}
 	refs := newVerificationRefs()
-	items := make([]resources.VerificationResource, 0, len(rows))
+	items := make([]verificationOut, 0, len(rows))
 	for _, row := range rows {
 		res, err := c.toResource(r.Context(), refs, row)
 		if err != nil {
 			serverError(w, "list "+c.plural, err)
 			return
 		}
-		items = append(items, res)
+		items = append(items, verificationOut{base: res, fields: fields[row.ID]})
 	}
 	utils.Paginated(w, c.plural+" fetched successfully", items, lq.Meta(total))
 }
@@ -117,14 +203,17 @@ func (c *VerificationController) Index(w http.ResponseWriter, r *http.Request) {
 // Store POST /api/{type}-verifications
 func (c *VerificationController) Store(w http.ResponseWriter, r *http.Request) {
 	var req requests.VerificationRequest
-	if !decode(w, r, &req, func() map[string]string { return req.Validate(false) }) {
+	values, ok := c.decodeVerification(w, r, &req, false)
+	if !ok {
 		return
 	}
-	v, err := c.store.create(r.Context(), c.q, db.CreateIdentityVerificationParams{
-		EmployeeID:           req.EmployeeID.Int32(),
-		VerificationStatusID: req.VerificationStatusID.Int32(),
-		ClientReview:         optText(req.ClientReview),
-		InitiatedAt:          optTimestamp(req.InitiatedAt),
+	v, err := c.save(r.Context(), values, func(q *db.Queries) (db.IdentityVerification, error) {
+		return c.store.create(r.Context(), q, db.CreateIdentityVerificationParams{
+			EmployeeID:           req.EmployeeID.Int32(),
+			VerificationStatusID: req.VerificationStatusID.Int32(),
+			ClientReview:         optText(req.ClientReview),
+			InitiatedAt:          optTimestamp(req.InitiatedAt),
+		})
 	})
 	if err != nil {
 		writeDBError(w, "create "+c.singular, err)
@@ -154,15 +243,18 @@ func (c *VerificationController) Update(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req requests.VerificationRequest
-	if !decode(w, r, &req, func() map[string]string { return req.Validate(true) }) {
+	values, ok := c.decodeVerification(w, r, &req, true)
+	if !ok {
 		return
 	}
-	v, err := c.store.update(r.Context(), c.q, db.UpdateIdentityVerificationParams{
-		ID:                   id,
-		EmployeeID:           optInt4(req.EmployeeID),
-		VerificationStatusID: optInt4(req.VerificationStatusID),
-		ClientReview:         optText(req.ClientReview),
-		InitiatedAt:          optTimestamp(req.InitiatedAt),
+	v, err := c.save(r.Context(), values, func(q *db.Queries) (db.IdentityVerification, error) {
+		return c.store.update(r.Context(), q, db.UpdateIdentityVerificationParams{
+			ID:                   id,
+			EmployeeID:           optInt4(req.EmployeeID),
+			VerificationStatusID: optInt4(req.VerificationStatusID),
+			ClientReview:         optText(req.ClientReview),
+			InitiatedAt:          optTimestamp(req.InitiatedAt),
+		})
 	})
 	if err != nil {
 		writeDBError(w, "update "+c.singular, err)

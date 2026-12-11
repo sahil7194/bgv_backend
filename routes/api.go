@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"log"
 	"net/http"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -39,6 +40,15 @@ func resource(mux *http.ServeMux, auth func(http.Handler) http.Handler, prefix s
 func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	q := db.New(pool)
 	jwt := utils.NewJWTManager(cfg.JWTSecret, cfg.Name, cfg.JWTTTL)
+	dataKey := cfg.DataEncryptionKey
+	if dataKey == "" {
+		dataKey = cfg.JWTSecret
+	}
+	cipher, err := utils.NewCipher(dataKey)
+	if err != nil {
+		log.Fatalf("data encryption key: %v", err)
+	}
+	controllers.SetDataCipher(cipher)
 	auth := middleware.Authenticate(jwt)
 
 	authController := controllers.NewAuthController(cfg, pool, q, jwt)
@@ -86,6 +96,11 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	resource(mux, auth, "/api/reference-verifications", controllers.NewReferenceVerificationController(pool, q))
 	resource(mux, auth, "/api/icr-verifications", controllers.NewIcrVerificationController(pool, q))
 	resource(mux, auth, "/api/document-verifications", controllers.NewDocumentVerificationController(pool, q))
+
+	// Verification files: the returned path goes in a verification's *_file columns.
+	uploads := controllers.NewUploadController(cfg.UploadDir, cfg.UploadMaxMB)
+	mux.Handle("POST /api/uploads", auth(http.HandlerFunc(uploads.Store)))
+	mux.Handle("GET /api/uploads/{name}", auth(http.HandlerFunc(uploads.Show)))
 
 	return middleware.CORS(cfg.CORSAllowedOrigins, cfg.IsLocal())(mux)
 }

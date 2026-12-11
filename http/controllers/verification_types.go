@@ -14,7 +14,7 @@ import (
 )
 
 func NewIdentityVerificationController(pool *pgxpool.Pool, q *db.Queries) *VerificationController {
-	return newVerificationController(pool, q, "identity verification", "identity verifications", verificationStore{
+	return newVerificationController(pool, q, "identity verification", "identity verifications", "identity_verifications", verificationStore{
 		create: func(ctx context.Context, q *db.Queries, p db.CreateIdentityVerificationParams) (db.IdentityVerification, error) {
 			return q.CreateIdentityVerification(ctx, p)
 		},
@@ -39,7 +39,7 @@ func NewIdentityVerificationController(pool *pgxpool.Pool, q *db.Queries) *Verif
 }
 
 func NewEducationVerificationController(pool *pgxpool.Pool, q *db.Queries) *VerificationController {
-	return newVerificationController(pool, q, "education verification", "education verifications", verificationStore{
+	return newVerificationController(pool, q, "education verification", "education verifications", "education_verifications", verificationStore{
 		create: func(ctx context.Context, q *db.Queries, p db.CreateIdentityVerificationParams) (db.IdentityVerification, error) {
 			v, err := q.CreateEducationVerification(ctx, db.CreateEducationVerificationParams(p))
 			return fromEducationVerification(v), err
@@ -68,7 +68,7 @@ func NewEducationVerificationController(pool *pgxpool.Pool, q *db.Queries) *Veri
 }
 
 func NewAddressVerificationController(pool *pgxpool.Pool, q *db.Queries) *VerificationController {
-	return newVerificationController(pool, q, "address verification", "address verifications", verificationStore{
+	return newVerificationController(pool, q, "address verification", "address verifications", "address_verifications", verificationStore{
 		create: func(ctx context.Context, q *db.Queries, p db.CreateIdentityVerificationParams) (db.IdentityVerification, error) {
 			v, err := q.CreateAddressVerification(ctx, db.CreateAddressVerificationParams(p))
 			return fromAddressVerification(v), err
@@ -97,7 +97,7 @@ func NewAddressVerificationController(pool *pgxpool.Pool, q *db.Queries) *Verifi
 }
 
 func NewPccVerificationController(pool *pgxpool.Pool, q *db.Queries) *VerificationController {
-	return newVerificationController(pool, q, "PCC verification", "PCC verifications", verificationStore{
+	return newVerificationController(pool, q, "PCC verification", "PCC verifications", "pcc_verifications", verificationStore{
 		create: func(ctx context.Context, q *db.Queries, p db.CreateIdentityVerificationParams) (db.IdentityVerification, error) {
 			v, err := q.CreatePccVerification(ctx, db.CreatePccVerificationParams(p))
 			return fromPccVerification(v), err
@@ -126,7 +126,7 @@ func NewPccVerificationController(pool *pgxpool.Pool, q *db.Queries) *Verificati
 }
 
 func NewEmploymentVerificationController(pool *pgxpool.Pool, q *db.Queries) *VerificationController {
-	return newVerificationController(pool, q, "employment verification", "employment verifications", verificationStore{
+	return newVerificationController(pool, q, "employment verification", "employment verifications", "employment_verifications", verificationStore{
 		create: func(ctx context.Context, q *db.Queries, p db.CreateIdentityVerificationParams) (db.IdentityVerification, error) {
 			v, err := q.CreateEmploymentVerification(ctx, db.CreateEmploymentVerificationParams(p))
 			return fromEmploymentVerification(v), err
@@ -155,7 +155,7 @@ func NewEmploymentVerificationController(pool *pgxpool.Pool, q *db.Queries) *Ver
 }
 
 func NewReferenceVerificationController(pool *pgxpool.Pool, q *db.Queries) *VerificationController {
-	return newVerificationController(pool, q, "reference verification", "reference verifications", verificationStore{
+	return newVerificationController(pool, q, "reference verification", "reference verifications", "reference_verifications", verificationStore{
 		create: func(ctx context.Context, q *db.Queries, p db.CreateIdentityVerificationParams) (db.IdentityVerification, error) {
 			v, err := q.CreateReferenceVerification(ctx, db.CreateReferenceVerificationParams(p))
 			return fromReferenceVerification(v), err
@@ -184,7 +184,7 @@ func NewReferenceVerificationController(pool *pgxpool.Pool, q *db.Queries) *Veri
 }
 
 func NewIcrVerificationController(pool *pgxpool.Pool, q *db.Queries) *VerificationController {
-	return newVerificationController(pool, q, "ICR verification", "ICR verifications", verificationStore{
+	return newVerificationController(pool, q, "ICR verification", "ICR verifications", "icr_verifications", verificationStore{
 		create: func(ctx context.Context, q *db.Queries, p db.CreateIdentityVerificationParams) (db.IdentityVerification, error) {
 			v, err := q.CreateIcrVerification(ctx, db.CreateIcrVerificationParams(p))
 			return fromIcrVerification(v), err
@@ -213,7 +213,7 @@ func NewIcrVerificationController(pool *pgxpool.Pool, q *db.Queries) *Verificati
 }
 
 func NewDocumentVerificationController(pool *pgxpool.Pool, q *db.Queries) *VerificationController {
-	return newVerificationController(pool, q, "document verification", "document verifications", verificationStore{
+	return newVerificationController(pool, q, "document verification", "document verifications", "document_verifications", verificationStore{
 		create: func(ctx context.Context, q *db.Queries, p db.CreateIdentityVerificationParams) (db.IdentityVerification, error) {
 			v, err := q.CreateDocumentVerification(ctx, db.CreateDocumentVerificationParams(p))
 			return fromDocumentVerification(v), err
