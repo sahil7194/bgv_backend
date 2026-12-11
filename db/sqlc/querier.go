@@ -19,6 +19,8 @@ type Querier interface {
 	CountAddressesByAddressType(ctx context.Context) ([]CountAddressesByAddressTypeRow, error)
 	// Total rows for the same filters as ListCompanies (for pagination metadata).
 	CountCompanies(ctx context.Context, arg CountCompaniesParams) (int64, error)
+	// Live companies; narrowed to the given company, or to the company owning the given lot.
+	CountCompaniesInScope(ctx context.Context, arg CountCompaniesInScopeParams) (int64, error)
 	// Total rows for the same filters as ListContactTypes (for pagination metadata).
 	CountContactTypes(ctx context.Context, arg CountContactTypesParams) (int64, error)
 	// Total rows for the same filters as ListContacts (for pagination metadata).
@@ -175,6 +177,12 @@ type Querier interface {
 	// VERIFICATION_STATUSES
 	// ==========================================
 	CreateVerificationStatus(ctx context.Context, arg CreateVerificationStatusParams) (VerificationStatus, error)
+	// ==========================================
+	// DASHBOARD, RECENT VERIFICATIONS, SEARCH
+	// ==========================================
+	// Live verification records per check type and rank (see verification_check_ranks),
+	// for employees in scope.
+	DashboardCheckCounts(ctx context.Context, arg DashboardCheckCountsParams) ([]DashboardCheckCountsRow, error)
 	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteAddress(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
@@ -224,6 +232,8 @@ type Querier interface {
 	DeleteUser(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteVerificationStatus(ctx context.Context, id int32) error
+	// Per check type: an employee's live records and how many are cleared (rank 1).
+	EmployeeCheckProgress(ctx context.Context, employeeID int32) ([]EmployeeCheckProgressRow, error)
 	// Worst rank per employee and check type, for the employees in scope (verification summary).
 	EmployeeCheckRanks(ctx context.Context, arg EmployeeCheckRanksParams) ([]EmployeeCheckRanksRow, error)
 	// Permanent delete, only for a row that is already soft-deleted.
@@ -435,6 +445,8 @@ type Querier interface {
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListVerificationStatuses(ctx context.Context, arg ListVerificationStatusesParams) ([]VerificationStatus, error)
 	MarkPasswordResetUsed(ctx context.Context, token string) error
+	// Newest live verification records across all eight check types.
+	RecentVerifications(ctx context.Context, arg RecentVerificationsParams) ([]RecentVerificationsRow, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreAddress(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
@@ -481,6 +493,10 @@ type Querier interface {
 	RestoreUser(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreVerificationStatus(ctx context.Context, id int32) (int64, error)
+	SearchCompanies(ctx context.Context, arg SearchCompaniesParams) ([]SearchCompaniesRow, error)
+	// pattern is an ILIKE pattern, e.g. '%asha%'.
+	SearchEmployees(ctx context.Context, arg SearchEmployeesParams) ([]SearchEmployeesRow, error)
+	SearchLots(ctx context.Context, arg SearchLotsParams) ([]SearchLotsRow, error)
 	// Soft delete (false) / restore (true).
 	SetAddressActive(ctx context.Context, arg SetAddressActiveParams) error
 	// Soft delete (false) / restore (true).

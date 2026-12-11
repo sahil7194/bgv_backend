@@ -569,3 +569,31 @@ curl -s -X PUT $BASE/api/identity-verifications/1 \
 ```bash
 curl -s -X DELETE $BASE/api/identity-verifications/1 -H "Authorization: Bearer $TOKEN"
 ```
+
+## Dashboard
+
+Counts use the check ranks from the `verification_check_ranks` view: `cleared` is rank 1, `initiated` rank 3, `in_progress` ranks 4 and 5 (in progress, on hold), `insufficient` rank 6, `discrepancies` rank 7. `by_type` always lists all eight check types. Optional filters: `company_id`, `lot_id`.
+
+```bash
+curl -s "$BASE/api/dashboard/summary?company_id=1" -H "Authorization: Bearer $TOKEN"
+```
+
+Recent verification records across all eight types, newest first by `initiated_at` (falling back to `created_at`). `limit` defaults to 6, at most 50. Optional filters: `company_id`, `lot_id`.
+
+```bash
+curl -s "$BASE/api/verifications/recent?limit=6" -H "Authorization: Bearer $TOKEN"
+```
+
+One employee's cleared (rank 1) and total records per check type, with all eight types present.
+
+```bash
+curl -s $BASE/api/employees/1/verification-progress -H "Authorization: Bearer $TOKEN"
+```
+
+## Search
+
+Matches employees (name, email, mobile), companies (name, official name) and lots (name). `q` is required, 2 to 100 characters; `limit` (per group) defaults to 5, at most 20.
+
+```bash
+curl -s "$BASE/api/search?q=asha&limit=5" -H "Authorization: Bearer $TOKEN"
+```

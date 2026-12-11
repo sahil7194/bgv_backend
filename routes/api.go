@@ -99,6 +99,13 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 
 	mux.Handle("GET /api/verification-summary", auth(http.HandlerFunc(controllers.NewVerificationSummaryController(pool, q).Index)))
 
+	// Dashboard and header search
+	dashboard := controllers.NewDashboardController(pool, q)
+	mux.Handle("GET /api/dashboard/summary", auth(http.HandlerFunc(dashboard.Summary)))
+	mux.Handle("GET /api/verifications/recent", auth(http.HandlerFunc(dashboard.Recent)))
+	mux.Handle("GET /api/employees/{id}/verification-progress", auth(http.HandlerFunc(dashboard.EmployeeProgress)))
+	mux.Handle("GET /api/search", auth(http.HandlerFunc(dashboard.Search)))
+
 	// Verification files: the returned path goes in a verification's *_file columns.
 	uploads := controllers.NewUploadController(cfg.UploadDir, cfg.UploadMaxMB)
 	mux.Handle("POST /api/uploads", auth(http.HandlerFunc(uploads.Store)))
