@@ -32,7 +32,9 @@ migrateForce: dbMigrateBuild
 	@test -n "$(v)" || (echo "usage: make migrateForce v=<version>" && exit 1)
 	@./bin/db_migrate force $(v)
 
-# Inserts test data (5 users, password: Password@123). Safe to re-run.
+# Creates or updates master data (countries, India states/districts/talukas, lookup
+# types, verification statuses, teams/levels) and 5 test users (password: Password@123).
+# Safe to re-run.
 dbSeed:
 	@go run ./db/seeder
 

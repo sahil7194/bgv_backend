@@ -1,10 +1,16 @@
-// Command seeder inserts test data for local development.
+// Command seeder fills the master data and test users for local development.
 //
 //	make dbSeed
 //
-// It is safe to run more than once: a user whose email already exists is skipped.
+// Every table is seeded with create-or-update: a row that already exists (matched
+// by name, case-insensitively, under the same parent) is updated only if a seeded
+// value changed, and a missing row is created. Running it again is safe.
 //
-// Every seeded user's password is: Password@123
+// Seeded: countries; India's states, districts and talukas (LGD data, see
+// india_data.go); address types; contact types; verification statuses; teams and
+// levels; test users.
+//
+// Every seeded user's password is: Password@123 (set only when the user is created).
 package main
 
 import (
@@ -33,14 +39,16 @@ type seedUser struct {
 	Email     string
 	Mobile    string
 	Active    bool
+	Team      string
+	Level     string
 }
 
 var users = []seedUser{
-	{"Admin", "User", "male", "1990-01-15", "admin@example.com", "9000000001", true},
-	{"Priya", "Sharma", "female", "1993-04-22", "priya.sharma@example.com", "9000000002", true},
-	{"Rahul", "Verma", "male", "1995-08-10", "rahul.verma@example.com", "9000000003", true},
-	{"Sneha", "Patil", "female", "1997-11-05", "sneha.patil@example.com", "9000000004", true},
-	{"Amit", "Kulkarni", "male", "1992-02-28", "amit.kulkarni@example.com", "9000000005", false}, // inactive: login should be refused
+	{"Admin", "User", "male", "1990-01-15", "admin@example.com", "9000000001", true, "Admin", "Super Admin"},
+	{"Priya", "Sharma", "female", "1993-04-22", "priya.sharma@example.com", "9000000002", true, "Operations", "Manager"},
+	{"Rahul", "Verma", "male", "1995-08-10", "rahul.verma@example.com", "9000000003", true, "Operations", "Executive"},
+	{"Sneha", "Patil", "female", "1997-11-05", "sneha.patil@example.com", "9000000004", true, "Quality Assurance", "QA Executive"},
+	{"Amit", "Kulkarni", "male", "1992-02-28", "amit.kulkarni@example.com", "9000000005", false, "Client Servicing", "Executive"}, // inactive: login should be refused
 }
 
 func main() {
@@ -51,58 +59,98 @@ func main() {
 	pool := config.ConnectDB()
 	defer pool.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	if err := seedUsers(ctx, db.New(pool)); err != nil {
-		log.Fatal("seeding users failed: ", err)
+	// One transaction: a failed run leaves the database as it was.
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := seedGeography(ctx, tx); err != nil {
+			return fmt.Errorf("geography: %w", err)
+		}
+		teamIDs, levelIDs, err := seedMasterData(ctx, tx)
+		if err != nil {
+			return fmt.Errorf("master data: %w", err)
+		}
+		if err := seedUsers(ctx, db.New(tx), teamIDs, levelIDs); err != nil {
+			return fmt.Errorf("users: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		log.Fatal("seeding failed: ", err)
+	}
+
+	for _, name := range statsOrder {
+		c := stats[name]
+		fmt.Printf("%-22s %5d created, %5d updated, %5d unchanged\n", name+":", c.created, c.updated, c.unchanged)
 	}
 	fmt.Println("seeding done")
 }
 
-func seedUsers(ctx context.Context, q *db.Queries) error {
+func seedUsers(ctx context.Context, q *db.Queries, teamIDs, levelIDs map[string]int32) error {
 	hash, err := utils.HashPassword(testPassword)
 	if err != nil {
 		return err
 	}
+	c := statsFor("users")
 
-	created, skipped := 0, 0
 	for _, u := range users {
-		_, err := q.GetUserByEmail(ctx, u.Email)
-		if err == nil {
-			skipped++
-			continue
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("lookup %s: %w", u.Email, err)
-		}
-
 		dob, err := time.Parse("2006-01-02", u.DOB)
 		if err != nil {
 			return fmt.Errorf("bad date for %s: %w", u.Email, err)
 		}
-
-		row, err := q.CreateUser(ctx, db.CreateUserParams{
-			FirstName:   u.FirstName,
-			LastName:    pgtype.Text{String: u.LastName, Valid: true},
-			Gender:      pgtype.Text{String: u.Gender, Valid: true},
-			DateOfBirth: pgtype.Date{Time: dob, Valid: true},
-			Email:       u.Email,
-			Mobile:      pgtype.Text{String: u.Mobile, Valid: true},
-			Password:    hash,
-		})
-		if err != nil {
-			return fmt.Errorf("create %s: %w", u.Email, err)
+		teamID, ok := teamIDs[u.Team]
+		if !ok {
+			return fmt.Errorf("%s: unknown team %q", u.Email, u.Team)
+		}
+		levelID, ok := levelIDs[u.Team+"/"+u.Level]
+		if !ok {
+			return fmt.Errorf("%s: unknown level %q in team %q", u.Email, u.Level, u.Team)
 		}
 
-		if !u.Active {
-			if err := q.SetUserActive(ctx, db.SetUserActiveParams{ID: row.ID, IsActive: false}); err != nil {
-				return fmt.Errorf("deactivate %s: %w", u.Email, err)
+		var id int32
+		existing, err := q.GetUserByEmail(ctx, u.Email)
+		switch {
+		case err == nil:
+			row, err := q.UpdateUser(ctx, db.UpdateUserParams{
+				ID:          existing.ID,
+				FirstName:   pgtype.Text{String: u.FirstName, Valid: true},
+				LastName:    pgtype.Text{String: u.LastName, Valid: true},
+				Gender:      pgtype.Text{String: u.Gender, Valid: true},
+				DateOfBirth: pgtype.Date{Time: dob, Valid: true},
+				Mobile:      pgtype.Text{String: u.Mobile, Valid: true},
+				TeamID:      pgtype.Int4{Int32: teamID, Valid: true},
+				LevelID:     pgtype.Int4{Int32: levelID, Valid: true},
+			})
+			if err != nil {
+				return fmt.Errorf("update %s: %w", u.Email, err)
 			}
+			id = row.ID
+			c.updated++
+		case errors.Is(err, pgx.ErrNoRows):
+			row, err := q.CreateUser(ctx, db.CreateUserParams{
+				FirstName:   u.FirstName,
+				LastName:    pgtype.Text{String: u.LastName, Valid: true},
+				Gender:      pgtype.Text{String: u.Gender, Valid: true},
+				DateOfBirth: pgtype.Date{Time: dob, Valid: true},
+				Email:       u.Email,
+				Mobile:      pgtype.Text{String: u.Mobile, Valid: true},
+				Password:    hash,
+				TeamID:      pgtype.Int4{Int32: teamID, Valid: true},
+				LevelID:     pgtype.Int4{Int32: levelID, Valid: true},
+			})
+			if err != nil {
+				return fmt.Errorf("create %s: %w", u.Email, err)
+			}
+			id = row.ID
+			c.created++
+		default:
+			return fmt.Errorf("lookup %s: %w", u.Email, err)
 		}
-		created++
-	}
 
-	fmt.Printf("users: %d created, %d already existed\n", created, skipped)
+		if err := q.SetUserActive(ctx, db.SetUserActiveParams{ID: id, IsActive: u.Active}); err != nil {
+			return fmt.Errorf("set active %s: %w", u.Email, err)
+		}
+	}
 	return nil
 }
