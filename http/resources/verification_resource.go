@@ -2,7 +2,7 @@ package resources
 
 import db "backend_bgv/db/sqlc"
 
-// VerificationResource is shared by all six verification types.
+// VerificationResource is shared by all eight verification types.
 type VerificationResource struct {
 	ID                 int32   `json:"id"`
 	VerificationStatus *IDName `json:"verification_status"`
@@ -15,7 +15,7 @@ type VerificationResource struct {
 }
 
 // NewVerificationResource fills the scalar fields; relations are set by the caller.
-// All verification tables share IdentityVerification's layout and convert to it.
+// Other verification tables are copied into an IdentityVerification (base columns only).
 func NewVerificationResource(v db.IdentityVerification) VerificationResource {
 	return VerificationResource{
 		ID:           v.ID,

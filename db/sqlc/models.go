@@ -34,14 +34,42 @@ type AddressType struct {
 }
 
 type AddressVerification struct {
-	ID                   int32            `json:"id"`
-	EmployeeID           int32            `json:"employee_id"`
-	VerificationStatusID int32            `json:"verification_status_id"`
-	ClientReview         pgtype.Text      `json:"client_review"`
-	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
-	CreatedAt            pgtype.Timestamp `json:"created_at"`
-	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
-	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
+	ID                     int32            `json:"id"`
+	EmployeeID             int32            `json:"employee_id"`
+	VerificationStatusID   int32            `json:"verification_status_id"`
+	ClientReview           pgtype.Text      `json:"client_review"`
+	InitiatedAt            pgtype.Timestamp `json:"initiated_at"`
+	CreatedAt              pgtype.Timestamp `json:"created_at"`
+	UpdatedAt              pgtype.Timestamp `json:"updated_at"`
+	DeletedAt              pgtype.Timestamp `json:"deleted_at"`
+	QaRequired             bool             `json:"qa_required"`
+	QaStatus               pgtype.Text      `json:"qa_status"`
+	QaComments             pgtype.Text      `json:"qa_comments"`
+	InternalNotes          pgtype.Text      `json:"internal_notes"`
+	AreaType               pgtype.Text      `json:"area_type"`
+	CaseType               pgtype.Text      `json:"case_type"`
+	CurrentAddress         pgtype.Text      `json:"current_address"`
+	ReferenceName          pgtype.Text      `json:"reference_name"`
+	ReferenceNumber        pgtype.Text      `json:"reference_number"`
+	ReferenceRelation      pgtype.Text      `json:"reference_relation"`
+	PostOffice             pgtype.Text      `json:"post_office"`
+	IndiaPostID            pgtype.Text      `json:"india_post_id"`
+	NearestPoliceStation   pgtype.Text      `json:"nearest_police_station"`
+	StateID                pgtype.Int4      `json:"state_id"`
+	DistrictID             pgtype.Int4      `json:"district_id"`
+	Pincode                pgtype.Text      `json:"pincode"`
+	Landmark               pgtype.Text      `json:"landmark"`
+	DurationOfStay         pgtype.Text      `json:"duration_of_stay"`
+	Language               pgtype.Text      `json:"language"`
+	VerificationMode       pgtype.Text      `json:"verification_mode"`
+	VendorName             pgtype.Text      `json:"vendor_name"`
+	VendorPrice            pgtype.Numeric   `json:"vendor_price"`
+	SentOn                 pgtype.Timestamp `json:"sent_on"`
+	VerificationDate       pgtype.Timestamp `json:"verification_date"`
+	InsufficiencyRaisedOn  pgtype.Timestamp `json:"insufficiency_raised_on"`
+	InsufficiencyClearedOn pgtype.Timestamp `json:"insufficiency_cleared_on"`
+	ProofFile              pgtype.Text      `json:"proof_file"`
+	Attachments            []byte           `json:"attachments"`
 }
 
 type Company struct {
@@ -98,15 +126,67 @@ type District struct {
 	DeletedAt pgtype.Timestamp `json:"deleted_at"`
 }
 
+type DocumentVerification struct {
+	ID                     int32            `json:"id"`
+	EmployeeID             int32            `json:"employee_id"`
+	VerificationStatusID   int32            `json:"verification_status_id"`
+	ClientReview           pgtype.Text      `json:"client_review"`
+	InitiatedAt            pgtype.Timestamp `json:"initiated_at"`
+	QaRequired             bool             `json:"qa_required"`
+	DocumentType           pgtype.Text      `json:"document_type"`
+	DocNumber              pgtype.Text      `json:"doc_number"`
+	Name                   pgtype.Text      `json:"name"`
+	IssueDate              pgtype.Date      `json:"issue_date"`
+	ExpiryDate             pgtype.Date      `json:"expiry_date"`
+	IssuingAuthority       pgtype.Text      `json:"issuing_authority"`
+	InternalNotes          pgtype.Text      `json:"internal_notes"`
+	CompletedAt            pgtype.Timestamp `json:"completed_at"`
+	InsufficiencyRaisedOn  pgtype.Timestamp `json:"insufficiency_raised_on"`
+	InsufficiencyClearedOn pgtype.Timestamp `json:"insufficiency_cleared_on"`
+	FrontFile              pgtype.Text      `json:"front_file"`
+	BackFile               pgtype.Text      `json:"back_file"`
+	ProofFile              pgtype.Text      `json:"proof_file"`
+	Attachments            []byte           `json:"attachments"`
+	CreatedAt              pgtype.Timestamp `json:"created_at"`
+	UpdatedAt              pgtype.Timestamp `json:"updated_at"`
+	DeletedAt              pgtype.Timestamp `json:"deleted_at"`
+}
+
 type EducationVerification struct {
-	ID                   int32            `json:"id"`
-	EmployeeID           int32            `json:"employee_id"`
-	VerificationStatusID int32            `json:"verification_status_id"`
-	ClientReview         pgtype.Text      `json:"client_review"`
-	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
-	CreatedAt            pgtype.Timestamp `json:"created_at"`
-	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
-	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
+	ID                        int32            `json:"id"`
+	EmployeeID                int32            `json:"employee_id"`
+	VerificationStatusID      int32            `json:"verification_status_id"`
+	ClientReview              pgtype.Text      `json:"client_review"`
+	InitiatedAt               pgtype.Timestamp `json:"initiated_at"`
+	CreatedAt                 pgtype.Timestamp `json:"created_at"`
+	UpdatedAt                 pgtype.Timestamp `json:"updated_at"`
+	DeletedAt                 pgtype.Timestamp `json:"deleted_at"`
+	QaRequired                bool             `json:"qa_required"`
+	InternalNotes             pgtype.Text      `json:"internal_notes"`
+	CollegeName               pgtype.Text      `json:"college_name"`
+	Institute                 pgtype.Text      `json:"institute"`
+	SubInstitute              pgtype.Text      `json:"sub_institute"`
+	CourseName                pgtype.Text      `json:"course_name"`
+	CourseLevel               pgtype.Text      `json:"course_level"`
+	CourseStatus              pgtype.Text      `json:"course_status"`
+	EducationDiscipline       pgtype.Text      `json:"education_discipline"`
+	EnrollmentNumber          pgtype.Text      `json:"enrollment_number"`
+	Cgpa                      pgtype.Text      `json:"cgpa"`
+	PassingYear               pgtype.Int2      `json:"passing_year"`
+	Methodology               pgtype.Text      `json:"methodology"`
+	CountryID                 pgtype.Int4      `json:"country_id"`
+	PaymentReferenceNumber    pgtype.Text      `json:"payment_reference_number"`
+	IndiaPostID               pgtype.Text      `json:"india_post_id"`
+	VendorName                pgtype.Text      `json:"vendor_name"`
+	SentOn                    pgtype.Timestamp `json:"sent_on"`
+	CompletedAt               pgtype.Timestamp `json:"completed_at"`
+	InsufficiencyRaisedOn     pgtype.Timestamp `json:"insufficiency_raised_on"`
+	InsufficiencyClearedOn    pgtype.Timestamp `json:"insufficiency_cleared_on"`
+	PaymentReferenceProofFile pgtype.Text      `json:"payment_reference_proof_file"`
+	ProofFile                 pgtype.Text      `json:"proof_file"`
+	DegreeFile                pgtype.Text      `json:"degree_file"`
+	MarksheetFile             pgtype.Text      `json:"marksheet_file"`
+	Documents                 []byte           `json:"documents"`
 }
 
 type Employee struct {
@@ -127,14 +207,71 @@ type Employee struct {
 }
 
 type EmploymentVerification struct {
-	ID                   int32            `json:"id"`
-	EmployeeID           int32            `json:"employee_id"`
-	VerificationStatusID int32            `json:"verification_status_id"`
-	ClientReview         pgtype.Text      `json:"client_review"`
-	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
-	CreatedAt            pgtype.Timestamp `json:"created_at"`
-	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
-	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
+	ID                        int32            `json:"id"`
+	EmployeeID                int32            `json:"employee_id"`
+	VerificationStatusID      int32            `json:"verification_status_id"`
+	ClientReview              pgtype.Text      `json:"client_review"`
+	InitiatedAt               pgtype.Timestamp `json:"initiated_at"`
+	CreatedAt                 pgtype.Timestamp `json:"created_at"`
+	UpdatedAt                 pgtype.Timestamp `json:"updated_at"`
+	DeletedAt                 pgtype.Timestamp `json:"deleted_at"`
+	InternalNotes             pgtype.Text      `json:"internal_notes"`
+	EmploymentType            pgtype.Text      `json:"employment_type"`
+	Methodology               pgtype.Text      `json:"methodology"`
+	CountryID                 pgtype.Int4      `json:"country_id"`
+	CompanyID                 pgtype.Int4      `json:"company_id"`
+	CompanyName               pgtype.Text      `json:"company_name"`
+	EmployeeCode              pgtype.Text      `json:"employee_code"`
+	JoiningDate               pgtype.Date      `json:"joining_date"`
+	LastDate                  pgtype.Date      `json:"last_date"`
+	Designation               pgtype.Text      `json:"designation"`
+	Department                pgtype.Text      `json:"department"`
+	Salary                    pgtype.Text      `json:"salary"`
+	SupervisorTitle           pgtype.Text      `json:"supervisor_title"`
+	SupervisorName            pgtype.Text      `json:"supervisor_name"`
+	SupervisorNumber          pgtype.Text      `json:"supervisor_number"`
+	SupervisorEmail           pgtype.Text      `json:"supervisor_email"`
+	HrName                    pgtype.Text      `json:"hr_name"`
+	HrNumber                  pgtype.Text      `json:"hr_number"`
+	HrEmail                   pgtype.Text      `json:"hr_email"`
+	PaymentReferenceNumber    pgtype.Text      `json:"payment_reference_number"`
+	VerificationDate          pgtype.Timestamp `json:"verification_date"`
+	InsufficiencyRaisedOn     pgtype.Timestamp `json:"insufficiency_raised_on"`
+	InsufficiencyClearedOn    pgtype.Timestamp `json:"insufficiency_cleared_on"`
+	ConsentFormFile           pgtype.Text      `json:"consent_form_file"`
+	PaymentReferenceProofFile pgtype.Text      `json:"payment_reference_proof_file"`
+	Screenshots               []byte           `json:"screenshots"`
+	ProofFile                 pgtype.Text      `json:"proof_file"`
+	AppointmentLetterFile     pgtype.Text      `json:"appointment_letter_file"`
+	Payslips                  []byte           `json:"payslips"`
+	ResignationLetterFile     pgtype.Text      `json:"resignation_letter_file"`
+	AcceptanceLetterFile      pgtype.Text      `json:"acceptance_letter_file"`
+}
+
+type IcrVerification struct {
+	ID                     int32            `json:"id"`
+	EmployeeID             int32            `json:"employee_id"`
+	VerificationStatusID   int32            `json:"verification_status_id"`
+	ClientReview           pgtype.Text      `json:"client_review"`
+	InitiatedAt            pgtype.Timestamp `json:"initiated_at"`
+	Remarks                pgtype.Text      `json:"remarks"`
+	QaRequired             bool             `json:"qa_required"`
+	IcrType                pgtype.Text      `json:"icr_type"`
+	Address                pgtype.Text      `json:"address"`
+	StateID                pgtype.Int4      `json:"state_id"`
+	DistrictID             pgtype.Int4      `json:"district_id"`
+	Landmark               pgtype.Text      `json:"landmark"`
+	Pincode                pgtype.Text      `json:"pincode"`
+	InternalNotes          pgtype.Text      `json:"internal_notes"`
+	CompletedAt            pgtype.Timestamp `json:"completed_at"`
+	InsufficiencyRaisedOn  pgtype.Timestamp `json:"insufficiency_raised_on"`
+	InsufficiencyClearedOn pgtype.Timestamp `json:"insufficiency_cleared_on"`
+	FrontFile              pgtype.Text      `json:"front_file"`
+	BackFile               pgtype.Text      `json:"back_file"`
+	ProofScreenshots       []byte           `json:"proof_screenshots"`
+	CreatedAt              pgtype.Timestamp `json:"created_at"`
+	UpdatedAt              pgtype.Timestamp `json:"updated_at"`
+	DeletedAt              pgtype.Timestamp `json:"deleted_at"`
 }
 
 type IdentityVerification struct {
@@ -146,6 +283,21 @@ type IdentityVerification struct {
 	CreatedAt            pgtype.Timestamp `json:"created_at"`
 	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
 	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
+	QaRequired           bool             `json:"qa_required"`
+	DocumentType         pgtype.Text      `json:"document_type"`
+	DocNumber            pgtype.Text      `json:"doc_number"`
+	Name                 pgtype.Text      `json:"name"`
+	FatherName           pgtype.Text      `json:"father_name"`
+	Dob                  pgtype.Date      `json:"dob"`
+	Address              pgtype.Text      `json:"address"`
+	StateID              pgtype.Int4      `json:"state_id"`
+	DistrictID           pgtype.Int4      `json:"district_id"`
+	Pincode              pgtype.Text      `json:"pincode"`
+	InternalNotes        pgtype.Text      `json:"internal_notes"`
+	CompletedAt          pgtype.Timestamp `json:"completed_at"`
+	FrontFile            pgtype.Text      `json:"front_file"`
+	BackFile             pgtype.Text      `json:"back_file"`
+	ProofFile            pgtype.Text      `json:"proof_file"`
 }
 
 type Level struct {
@@ -178,25 +330,88 @@ type PasswordReset struct {
 }
 
 type PccVerification struct {
-	ID                   int32            `json:"id"`
-	EmployeeID           int32            `json:"employee_id"`
-	VerificationStatusID int32            `json:"verification_status_id"`
-	ClientReview         pgtype.Text      `json:"client_review"`
-	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
-	CreatedAt            pgtype.Timestamp `json:"created_at"`
-	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
-	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
+	ID                        int32            `json:"id"`
+	EmployeeID                int32            `json:"employee_id"`
+	VerificationStatusID      int32            `json:"verification_status_id"`
+	ClientReview              pgtype.Text      `json:"client_review"`
+	InitiatedAt               pgtype.Timestamp `json:"initiated_at"`
+	CreatedAt                 pgtype.Timestamp `json:"created_at"`
+	UpdatedAt                 pgtype.Timestamp `json:"updated_at"`
+	DeletedAt                 pgtype.Timestamp `json:"deleted_at"`
+	Address                   pgtype.Text      `json:"address"`
+	StateID                   pgtype.Int4      `json:"state_id"`
+	DistrictID                pgtype.Int4      `json:"district_id"`
+	Landmark                  pgtype.Text      `json:"landmark"`
+	Pincode                   pgtype.Text      `json:"pincode"`
+	PoliceStation             pgtype.Text      `json:"police_station"`
+	PccApplicationNumber      pgtype.Text      `json:"pcc_application_number"`
+	PaymentReferenceNumber    pgtype.Text      `json:"payment_reference_number"`
+	OfficialFees              pgtype.Numeric   `json:"official_fees"`
+	PaymentMode               pgtype.Text      `json:"payment_mode"`
+	PortalLoginID             pgtype.Text      `json:"portal_login_id"`
+	PortalPassword            pgtype.Text      `json:"portal_password"`
+	ApplicationDate           pgtype.Date      `json:"application_date"`
+	ReportDate                pgtype.Date      `json:"report_date"`
+	IndiaPostIDApplication    pgtype.Text      `json:"india_post_id_application"`
+	IndiaPostIDReport         pgtype.Text      `json:"india_post_id_report"`
+	DocumentType              pgtype.Text      `json:"document_type"`
+	Authority                 pgtype.Text      `json:"authority"`
+	VendorName                pgtype.Text      `json:"vendor_name"`
+	SentToVendorOn            pgtype.Timestamp `json:"sent_to_vendor_on"`
+	ReferenceDetails          pgtype.Text      `json:"reference_details"`
+	MaritalStatus             pgtype.Text      `json:"marital_status"`
+	Designation               pgtype.Text      `json:"designation"`
+	MotherName                pgtype.Text      `json:"mother_name"`
+	SubDivision               pgtype.Text      `json:"sub_division"`
+	Block                     pgtype.Text      `json:"block"`
+	Tehsil                    pgtype.Text      `json:"tehsil"`
+	PatwarCircle              pgtype.Text      `json:"patwar_circle"`
+	Email                     pgtype.Text      `json:"email"`
+	ResidingFrom              pgtype.Date      `json:"residing_from"`
+	ResidingTo                pgtype.Date      `json:"residing_to"`
+	PaymentScreenshotFile     pgtype.Text      `json:"payment_screenshot_file"`
+	ApplicationScreenshotFile pgtype.Text      `json:"application_screenshot_file"`
+	PccReportFile             pgtype.Text      `json:"pcc_report_file"`
+	SignatureFile             pgtype.Text      `json:"signature_file"`
+	PhotoFile                 pgtype.Text      `json:"photo_file"`
+	AuthorityDocumentFile     pgtype.Text      `json:"authority_document_file"`
+	BirthCertificateFile      pgtype.Text      `json:"birth_certificate_file"`
+	Attachments               []byte           `json:"attachments"`
 }
 
 type ReferenceVerification struct {
-	ID                   int32            `json:"id"`
-	EmployeeID           int32            `json:"employee_id"`
-	VerificationStatusID int32            `json:"verification_status_id"`
-	ClientReview         pgtype.Text      `json:"client_review"`
-	InitiatedAt          pgtype.Timestamp `json:"initiated_at"`
-	CreatedAt            pgtype.Timestamp `json:"created_at"`
-	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
-	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
+	ID                       int32            `json:"id"`
+	EmployeeID               int32            `json:"employee_id"`
+	VerificationStatusID     int32            `json:"verification_status_id"`
+	ClientReview             pgtype.Text      `json:"client_review"`
+	InitiatedAt              pgtype.Timestamp `json:"initiated_at"`
+	CreatedAt                pgtype.Timestamp `json:"created_at"`
+	UpdatedAt                pgtype.Timestamp `json:"updated_at"`
+	DeletedAt                pgtype.Timestamp `json:"deleted_at"`
+	QaRequired               bool             `json:"qa_required"`
+	ReferenceType            pgtype.Text      `json:"reference_type"`
+	Comments                 pgtype.Text      `json:"comments"`
+	ReferenceName            pgtype.Text      `json:"reference_name"`
+	ReferenceCompanyName     pgtype.Text      `json:"reference_company_name"`
+	AssociationWithReference pgtype.Text      `json:"association_with_reference"`
+	ReferenceNumber          pgtype.Text      `json:"reference_number"`
+	ReferenceEmail           pgtype.Text      `json:"reference_email"`
+	KnownSince               pgtype.Text      `json:"known_since"`
+	Source                   pgtype.Text      `json:"source"`
+	WorkPerformance          pgtype.Text      `json:"work_performance"`
+	Professionalism          pgtype.Text      `json:"professionalism"`
+	Teamwork                 pgtype.Text      `json:"teamwork"`
+	PotentialRedFlags        pgtype.Text      `json:"potential_red_flags"`
+	PotentialRedFlagRemarks  pgtype.Text      `json:"potential_red_flag_remarks"`
+	IntegrityIssues          pgtype.Text      `json:"integrity_issues"`
+	IntegrityIssueRemarks    pgtype.Text      `json:"integrity_issue_remarks"`
+	SpecificAchievements     pgtype.Text      `json:"specific_achievements"`
+	ReasonForLeaving         pgtype.Text      `json:"reason_for_leaving"`
+	VerificationDate         pgtype.Timestamp `json:"verification_date"`
+	InsufficiencyRaisedOn    pgtype.Timestamp `json:"insufficiency_raised_on"`
+	InsufficiencyClearedOn   pgtype.Timestamp `json:"insufficiency_cleared_on"`
+	ProofFile                pgtype.Text      `json:"proof_file"`
+	Attachments              []byte           `json:"attachments"`
 }
 
 type State struct {

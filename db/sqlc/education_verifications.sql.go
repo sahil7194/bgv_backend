@@ -89,7 +89,7 @@ INSERT INTO education_verifications (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, internal_notes, college_name, institute, sub_institute, course_name, course_level, course_status, education_discipline, enrollment_number, cgpa, passing_year, methodology, country_id, payment_reference_number, india_post_id, vendor_name, sent_on, completed_at, insufficiency_raised_on, insufficiency_cleared_on, payment_reference_proof_file, proof_file, degree_file, marksheet_file, documents
 `
 
 type CreateEducationVerificationParams struct {
@@ -119,6 +119,32 @@ func (q *Queries) CreateEducationVerification(ctx context.Context, arg CreateEdu
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.InternalNotes,
+		&i.CollegeName,
+		&i.Institute,
+		&i.SubInstitute,
+		&i.CourseName,
+		&i.CourseLevel,
+		&i.CourseStatus,
+		&i.EducationDiscipline,
+		&i.EnrollmentNumber,
+		&i.Cgpa,
+		&i.PassingYear,
+		&i.Methodology,
+		&i.CountryID,
+		&i.PaymentReferenceNumber,
+		&i.IndiaPostID,
+		&i.VendorName,
+		&i.SentOn,
+		&i.CompletedAt,
+		&i.InsufficiencyRaisedOn,
+		&i.InsufficiencyClearedOn,
+		&i.PaymentReferenceProofFile,
+		&i.ProofFile,
+		&i.DegreeFile,
+		&i.MarksheetFile,
+		&i.Documents,
 	)
 	return i, err
 }
@@ -151,7 +177,7 @@ func (q *Queries) ForceDeleteEducationVerification(ctx context.Context, id int32
 }
 
 const getEducationVerificationByID = `-- name: GetEducationVerificationByID :one
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, internal_notes, college_name, institute, sub_institute, course_name, course_level, course_status, education_discipline, enrollment_number, cgpa, passing_year, methodology, country_id, payment_reference_number, india_post_id, vendor_name, sent_on, completed_at, insufficiency_raised_on, insufficiency_cleared_on, payment_reference_proof_file, proof_file, degree_file, marksheet_file, documents
 FROM education_verifications
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -168,6 +194,32 @@ func (q *Queries) GetEducationVerificationByID(ctx context.Context, id int32) (E
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.InternalNotes,
+		&i.CollegeName,
+		&i.Institute,
+		&i.SubInstitute,
+		&i.CourseName,
+		&i.CourseLevel,
+		&i.CourseStatus,
+		&i.EducationDiscipline,
+		&i.EnrollmentNumber,
+		&i.Cgpa,
+		&i.PassingYear,
+		&i.Methodology,
+		&i.CountryID,
+		&i.PaymentReferenceNumber,
+		&i.IndiaPostID,
+		&i.VendorName,
+		&i.SentOn,
+		&i.CompletedAt,
+		&i.InsufficiencyRaisedOn,
+		&i.InsufficiencyClearedOn,
+		&i.PaymentReferenceProofFile,
+		&i.ProofFile,
+		&i.DegreeFile,
+		&i.MarksheetFile,
+		&i.Documents,
 	)
 	return i, err
 }
@@ -208,7 +260,7 @@ func (q *Queries) GetEducationVerificationStats(ctx context.Context) (GetEducati
 }
 
 const getEducationVerificationsByEmployee = `-- name: GetEducationVerificationsByEmployee :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, internal_notes, college_name, institute, sub_institute, course_name, course_level, course_status, education_discipline, enrollment_number, cgpa, passing_year, methodology, country_id, payment_reference_number, india_post_id, vendor_name, sent_on, completed_at, insufficiency_raised_on, insufficiency_cleared_on, payment_reference_proof_file, proof_file, degree_file, marksheet_file, documents
 FROM education_verifications
 WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC
@@ -232,6 +284,32 @@ func (q *Queries) GetEducationVerificationsByEmployee(ctx context.Context, emplo
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.QaRequired,
+			&i.InternalNotes,
+			&i.CollegeName,
+			&i.Institute,
+			&i.SubInstitute,
+			&i.CourseName,
+			&i.CourseLevel,
+			&i.CourseStatus,
+			&i.EducationDiscipline,
+			&i.EnrollmentNumber,
+			&i.Cgpa,
+			&i.PassingYear,
+			&i.Methodology,
+			&i.CountryID,
+			&i.PaymentReferenceNumber,
+			&i.IndiaPostID,
+			&i.VendorName,
+			&i.SentOn,
+			&i.CompletedAt,
+			&i.InsufficiencyRaisedOn,
+			&i.InsufficiencyClearedOn,
+			&i.PaymentReferenceProofFile,
+			&i.ProofFile,
+			&i.DegreeFile,
+			&i.MarksheetFile,
+			&i.Documents,
 		); err != nil {
 			return nil, err
 		}
@@ -244,7 +322,7 @@ func (q *Queries) GetEducationVerificationsByEmployee(ctx context.Context, emplo
 }
 
 const listEducationVerifications = `-- name: ListEducationVerifications :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, internal_notes, college_name, institute, sub_institute, course_name, course_level, course_status, education_discipline, enrollment_number, cgpa, passing_year, methodology, country_id, payment_reference_number, india_post_id, vendor_name, sent_on, completed_at, insufficiency_raised_on, insufficiency_cleared_on, payment_reference_proof_file, proof_file, degree_file, marksheet_file, documents
 FROM education_verifications
 WHERE CASE $1::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -294,6 +372,32 @@ func (q *Queries) ListEducationVerifications(ctx context.Context, arg ListEducat
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.QaRequired,
+			&i.InternalNotes,
+			&i.CollegeName,
+			&i.Institute,
+			&i.SubInstitute,
+			&i.CourseName,
+			&i.CourseLevel,
+			&i.CourseStatus,
+			&i.EducationDiscipline,
+			&i.EnrollmentNumber,
+			&i.Cgpa,
+			&i.PassingYear,
+			&i.Methodology,
+			&i.CountryID,
+			&i.PaymentReferenceNumber,
+			&i.IndiaPostID,
+			&i.VendorName,
+			&i.SentOn,
+			&i.CompletedAt,
+			&i.InsufficiencyRaisedOn,
+			&i.InsufficiencyClearedOn,
+			&i.PaymentReferenceProofFile,
+			&i.ProofFile,
+			&i.DegreeFile,
+			&i.MarksheetFile,
+			&i.Documents,
 		); err != nil {
 			return nil, err
 		}
@@ -329,7 +433,7 @@ SET employee_id = COALESCE($1, employee_id),
     initiated_at = COALESCE($4, initiated_at),
     updated_at = NOW()
 WHERE id = $5 AND deleted_at IS NULL
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, internal_notes, college_name, institute, sub_institute, course_name, course_level, course_status, education_discipline, enrollment_number, cgpa, passing_year, methodology, country_id, payment_reference_number, india_post_id, vendor_name, sent_on, completed_at, insufficiency_raised_on, insufficiency_cleared_on, payment_reference_proof_file, proof_file, degree_file, marksheet_file, documents
 `
 
 type UpdateEducationVerificationParams struct {
@@ -359,6 +463,32 @@ func (q *Queries) UpdateEducationVerification(ctx context.Context, arg UpdateEdu
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.InternalNotes,
+		&i.CollegeName,
+		&i.Institute,
+		&i.SubInstitute,
+		&i.CourseName,
+		&i.CourseLevel,
+		&i.CourseStatus,
+		&i.EducationDiscipline,
+		&i.EnrollmentNumber,
+		&i.Cgpa,
+		&i.PassingYear,
+		&i.Methodology,
+		&i.CountryID,
+		&i.PaymentReferenceNumber,
+		&i.IndiaPostID,
+		&i.VendorName,
+		&i.SentOn,
+		&i.CompletedAt,
+		&i.InsufficiencyRaisedOn,
+		&i.InsufficiencyClearedOn,
+		&i.PaymentReferenceProofFile,
+		&i.ProofFile,
+		&i.DegreeFile,
+		&i.MarksheetFile,
+		&i.Documents,
 	)
 	return i, err
 }

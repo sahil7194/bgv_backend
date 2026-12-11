@@ -208,6 +208,7 @@ func TestTrashActions(t *testing.T) {
 			"/api/addresses", "/api/companies", "/api/lots", "/api/contacts", "/api/employees",
 			"/api/identity-verifications", "/api/education-verifications", "/api/address-verifications",
 			"/api/pcc-verifications", "/api/employment-verifications", "/api/reference-verifications",
+			"/api/icr-verifications", "/api/document-verifications",
 		} {
 			a.post(p+"/999999/restore", nil).status(http.StatusNotFound)
 			a.delete(p + "/999999/force").status(http.StatusNotFound)

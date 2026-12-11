@@ -89,7 +89,7 @@ INSERT INTO identity_verifications (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, document_type, doc_number, name, father_name, dob, address, state_id, district_id, pincode, internal_notes, completed_at, front_file, back_file, proof_file
 `
 
 type CreateIdentityVerificationParams struct {
@@ -119,6 +119,21 @@ func (q *Queries) CreateIdentityVerification(ctx context.Context, arg CreateIden
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.DocumentType,
+		&i.DocNumber,
+		&i.Name,
+		&i.FatherName,
+		&i.Dob,
+		&i.Address,
+		&i.StateID,
+		&i.DistrictID,
+		&i.Pincode,
+		&i.InternalNotes,
+		&i.CompletedAt,
+		&i.FrontFile,
+		&i.BackFile,
+		&i.ProofFile,
 	)
 	return i, err
 }
@@ -151,7 +166,7 @@ func (q *Queries) ForceDeleteIdentityVerification(ctx context.Context, id int32)
 }
 
 const getIdentityVerificationByID = `-- name: GetIdentityVerificationByID :one
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, document_type, doc_number, name, father_name, dob, address, state_id, district_id, pincode, internal_notes, completed_at, front_file, back_file, proof_file
 FROM identity_verifications
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -168,6 +183,21 @@ func (q *Queries) GetIdentityVerificationByID(ctx context.Context, id int32) (Id
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.DocumentType,
+		&i.DocNumber,
+		&i.Name,
+		&i.FatherName,
+		&i.Dob,
+		&i.Address,
+		&i.StateID,
+		&i.DistrictID,
+		&i.Pincode,
+		&i.InternalNotes,
+		&i.CompletedAt,
+		&i.FrontFile,
+		&i.BackFile,
+		&i.ProofFile,
 	)
 	return i, err
 }
@@ -208,7 +238,7 @@ func (q *Queries) GetIdentityVerificationStats(ctx context.Context) (GetIdentity
 }
 
 const getIdentityVerificationsByEmployee = `-- name: GetIdentityVerificationsByEmployee :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, document_type, doc_number, name, father_name, dob, address, state_id, district_id, pincode, internal_notes, completed_at, front_file, back_file, proof_file
 FROM identity_verifications
 WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC
@@ -232,6 +262,21 @@ func (q *Queries) GetIdentityVerificationsByEmployee(ctx context.Context, employ
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.QaRequired,
+			&i.DocumentType,
+			&i.DocNumber,
+			&i.Name,
+			&i.FatherName,
+			&i.Dob,
+			&i.Address,
+			&i.StateID,
+			&i.DistrictID,
+			&i.Pincode,
+			&i.InternalNotes,
+			&i.CompletedAt,
+			&i.FrontFile,
+			&i.BackFile,
+			&i.ProofFile,
 		); err != nil {
 			return nil, err
 		}
@@ -244,7 +289,7 @@ func (q *Queries) GetIdentityVerificationsByEmployee(ctx context.Context, employ
 }
 
 const listIdentityVerifications = `-- name: ListIdentityVerifications :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, document_type, doc_number, name, father_name, dob, address, state_id, district_id, pincode, internal_notes, completed_at, front_file, back_file, proof_file
 FROM identity_verifications
 WHERE CASE $1::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -294,6 +339,21 @@ func (q *Queries) ListIdentityVerifications(ctx context.Context, arg ListIdentit
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.QaRequired,
+			&i.DocumentType,
+			&i.DocNumber,
+			&i.Name,
+			&i.FatherName,
+			&i.Dob,
+			&i.Address,
+			&i.StateID,
+			&i.DistrictID,
+			&i.Pincode,
+			&i.InternalNotes,
+			&i.CompletedAt,
+			&i.FrontFile,
+			&i.BackFile,
+			&i.ProofFile,
 		); err != nil {
 			return nil, err
 		}
@@ -329,7 +389,7 @@ SET employee_id = COALESCE($1, employee_id),
     initiated_at = COALESCE($4, initiated_at),
     updated_at = NOW()
 WHERE id = $5 AND deleted_at IS NULL
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, document_type, doc_number, name, father_name, dob, address, state_id, district_id, pincode, internal_notes, completed_at, front_file, back_file, proof_file
 `
 
 type UpdateIdentityVerificationParams struct {
@@ -359,6 +419,21 @@ func (q *Queries) UpdateIdentityVerification(ctx context.Context, arg UpdateIden
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.DocumentType,
+		&i.DocNumber,
+		&i.Name,
+		&i.FatherName,
+		&i.Dob,
+		&i.Address,
+		&i.StateID,
+		&i.DistrictID,
+		&i.Pincode,
+		&i.InternalNotes,
+		&i.CompletedAt,
+		&i.FrontFile,
+		&i.BackFile,
+		&i.ProofFile,
 	)
 	return i, err
 }

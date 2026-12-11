@@ -30,6 +30,9 @@ type Querier interface {
 	// Total rows for the same filters as ListDistricts (for pagination metadata).
 	CountDistricts(ctx context.Context, arg CountDistrictsParams) (int64, error)
 	CountDistrictsByState(ctx context.Context) ([]CountDistrictsByStateRow, error)
+	// Total rows for the same filters as ListDocumentVerifications (for pagination metadata).
+	CountDocumentVerifications(ctx context.Context, arg CountDocumentVerificationsParams) (int64, error)
+	CountDocumentVerificationsByStatus(ctx context.Context) ([]CountDocumentVerificationsByStatusRow, error)
 	// Total rows for the same filters as ListEducationVerifications (for pagination metadata).
 	CountEducationVerifications(ctx context.Context, arg CountEducationVerificationsParams) (int64, error)
 	CountEducationVerificationsByStatus(ctx context.Context) ([]CountEducationVerificationsByStatusRow, error)
@@ -40,6 +43,9 @@ type Querier interface {
 	// Total rows for the same filters as ListEmploymentVerifications (for pagination metadata).
 	CountEmploymentVerifications(ctx context.Context, arg CountEmploymentVerificationsParams) (int64, error)
 	CountEmploymentVerificationsByStatus(ctx context.Context) ([]CountEmploymentVerificationsByStatusRow, error)
+	// Total rows for the same filters as ListIcrVerifications (for pagination metadata).
+	CountIcrVerifications(ctx context.Context, arg CountIcrVerificationsParams) (int64, error)
+	CountIcrVerificationsByStatus(ctx context.Context) ([]CountIcrVerificationsByStatusRow, error)
 	// Total rows for the same filters as ListIdentityVerifications (for pagination metadata).
 	CountIdentityVerifications(ctx context.Context, arg CountIdentityVerificationsParams) (int64, error)
 	CountIdentityVerificationsByStatus(ctx context.Context) ([]CountIdentityVerificationsByStatusRow, error)
@@ -104,6 +110,10 @@ type Querier interface {
 	// ==========================================
 	CreateDistrict(ctx context.Context, arg CreateDistrictParams) (District, error)
 	// ==========================================
+	// DOCUMENT_VERIFICATIONS
+	// ==========================================
+	CreateDocumentVerification(ctx context.Context, arg CreateDocumentVerificationParams) (DocumentVerification, error)
+	// ==========================================
 	// EDUCATION_VERIFICATIONS
 	// ==========================================
 	CreateEducationVerification(ctx context.Context, arg CreateEducationVerificationParams) (EducationVerification, error)
@@ -115,6 +125,10 @@ type Querier interface {
 	// EMPLOYMENT_VERIFICATIONS
 	// ==========================================
 	CreateEmploymentVerification(ctx context.Context, arg CreateEmploymentVerificationParams) (EmploymentVerification, error)
+	// ==========================================
+	// ICR_VERIFICATIONS
+	// ==========================================
+	CreateIcrVerification(ctx context.Context, arg CreateIcrVerificationParams) (IcrVerification, error)
 	// ==========================================
 	// IDENTITY_VERIFICATIONS
 	// ==========================================
@@ -177,6 +191,8 @@ type Querier interface {
 	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteDistrict(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
+	DeleteDocumentVerification(ctx context.Context, id int32) error
+	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteEducationVerification(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteEmployee(ctx context.Context, id int32) error
@@ -184,6 +200,8 @@ type Querier interface {
 	DeleteEmploymentVerification(ctx context.Context, id int32) error
 	// Cleanup job: removes used or expired tokens. Returns rows deleted.
 	DeleteExpiredPasswordResets(ctx context.Context) (int64, error)
+	// Soft delete: sets deleted_at; every other query skips the row.
+	DeleteIcrVerification(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteIdentityVerification(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
@@ -222,11 +240,15 @@ type Querier interface {
 	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteDistrict(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteDocumentVerification(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteEducationVerification(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteEmployee(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteEmploymentVerification(ctx context.Context, id int32) (int64, error)
+	// Permanent delete, only for a row that is already soft-deleted.
+	ForceDeleteIcrVerification(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteIdentityVerification(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
@@ -276,6 +298,9 @@ type Querier interface {
 	// Includes soft-deleted rows: for nested relations and trash actions.
 	GetDistrictByIDWithTrashed(ctx context.Context, id int32) (District, error)
 	GetDistrictStats(ctx context.Context) (GetDistrictStatsRow, error)
+	GetDocumentVerificationByID(ctx context.Context, id int32) (DocumentVerification, error)
+	GetDocumentVerificationStats(ctx context.Context) (GetDocumentVerificationStatsRow, error)
+	GetDocumentVerificationsByEmployee(ctx context.Context, employeeID int32) ([]DocumentVerification, error)
 	GetEducationVerificationByID(ctx context.Context, id int32) (EducationVerification, error)
 	GetEducationVerificationStats(ctx context.Context) (GetEducationVerificationStatsRow, error)
 	GetEducationVerificationsByEmployee(ctx context.Context, employeeID int32) ([]EducationVerification, error)
@@ -288,6 +313,9 @@ type Querier interface {
 	GetEmploymentVerificationByID(ctx context.Context, id int32) (EmploymentVerification, error)
 	GetEmploymentVerificationStats(ctx context.Context) (GetEmploymentVerificationStatsRow, error)
 	GetEmploymentVerificationsByEmployee(ctx context.Context, employeeID int32) ([]EmploymentVerification, error)
+	GetIcrVerificationByID(ctx context.Context, id int32) (IcrVerification, error)
+	GetIcrVerificationStats(ctx context.Context) (GetIcrVerificationStatsRow, error)
+	GetIcrVerificationsByEmployee(ctx context.Context, employeeID int32) ([]IcrVerification, error)
 	GetIdentityVerificationByID(ctx context.Context, id int32) (IdentityVerification, error)
 	GetIdentityVerificationStats(ctx context.Context) (GetIdentityVerificationStatsRow, error)
 	GetIdentityVerificationsByEmployee(ctx context.Context, employeeID int32) ([]IdentityVerification, error)
@@ -357,6 +385,9 @@ type Querier interface {
 	ListDistricts(ctx context.Context, arg ListDistrictsParams) ([]District, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
+	ListDocumentVerifications(ctx context.Context, arg ListDocumentVerificationsParams) ([]DocumentVerification, error)
+	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListEducationVerifications(ctx context.Context, arg ListEducationVerificationsParams) ([]EducationVerification, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
@@ -364,6 +395,9 @@ type Querier interface {
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListEmploymentVerifications(ctx context.Context, arg ListEmploymentVerificationsParams) ([]EmploymentVerification, error)
+	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
+	ListIcrVerifications(ctx context.Context, arg ListIcrVerificationsParams) ([]IcrVerification, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListIdentityVerifications(ctx context.Context, arg ListIdentityVerificationsParams) ([]IdentityVerification, error)
@@ -415,11 +449,15 @@ type Querier interface {
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreDistrict(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreDocumentVerification(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreEducationVerification(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreEmployee(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreEmploymentVerification(ctx context.Context, id int32) (int64, error)
+	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
+	RestoreIcrVerification(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreIdentityVerification(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
@@ -487,12 +525,16 @@ type Querier interface {
 	// Partial update: NULL params keep the existing value.
 	UpdateDistrict(ctx context.Context, arg UpdateDistrictParams) (District, error)
 	// Partial update: NULL params keep the existing value.
+	UpdateDocumentVerification(ctx context.Context, arg UpdateDocumentVerificationParams) (DocumentVerification, error)
+	// Partial update: NULL params keep the existing value.
 	UpdateEducationVerification(ctx context.Context, arg UpdateEducationVerificationParams) (EducationVerification, error)
 	// Partial update: NULL params keep the existing value.
 	UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) (UpdateEmployeeRow, error)
 	UpdateEmployeePassword(ctx context.Context, arg UpdateEmployeePasswordParams) error
 	// Partial update: NULL params keep the existing value.
 	UpdateEmploymentVerification(ctx context.Context, arg UpdateEmploymentVerificationParams) (EmploymentVerification, error)
+	// Partial update: NULL params keep the existing value.
+	UpdateIcrVerification(ctx context.Context, arg UpdateIcrVerificationParams) (IcrVerification, error)
 	// Partial update: NULL params keep the existing value.
 	UpdateIdentityVerification(ctx context.Context, arg UpdateIdentityVerificationParams) (IdentityVerification, error)
 	// Partial update: NULL params keep the existing value.

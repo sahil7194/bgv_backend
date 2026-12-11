@@ -99,6 +99,7 @@ func newAPI(t *testing.T) *api {
 	if _, err := testPool.Exec(ctx, `
 		TRUNCATE identity_verifications, education_verifications, address_verifications,
 		         pcc_verifications, employment_verifications, reference_verifications,
+		         icr_verifications, document_verifications,
 		         verification_statuses, employees, contacts, contact_types, lots, companies,
 		         addresses, address_types, talukas, districts, states, countries,
 		         password_resets, users, levels, teams

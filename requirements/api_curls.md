@@ -528,7 +528,7 @@ The lot must belong to the employee's company. `password` is optional on update.
 
 ## Verifications
 
-Six resources share the same body, filters and responses:
+Eight resources share the same body, filters and responses:
 
 | Verification | Path |
 |---|---|
@@ -538,10 +538,12 @@ Six resources share the same body, filters and responses:
 | PCC | `/api/pcc-verifications` |
 | Employment | `/api/employment-verifications` |
 | Reference | `/api/reference-verifications` |
+| ICR | `/api/icr-verifications` |
+| Document | `/api/document-verifications` |
 
 Filters: `employee_id`, `verification_status_id`, `is_initiated`. `initiated_at` uses `YYYY-MM-DDTHH:MM:SS`. `clinet_review` (the contract's spelling) is also accepted.
 
-The examples use identity; replace `identity` with `education`, `address`, `pcc`, `employment` or `reference` for the others.
+The examples use identity; replace `identity` with `education`, `address`, `pcc`, `employment`, `reference`, `icr` or `document` for the others.
 
 ```bash
 curl -s "$BASE/api/identity-verifications?employee_id=1&verification_status_id=1&is_initiated=true" \

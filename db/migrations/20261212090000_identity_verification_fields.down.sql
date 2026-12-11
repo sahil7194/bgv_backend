@@ -1,0 +1,16 @@
+ALTER TABLE identity_verifications
+    DROP COLUMN IF EXISTS qa_required,
+    DROP COLUMN IF EXISTS document_type,
+    DROP COLUMN IF EXISTS doc_number,
+    DROP COLUMN IF EXISTS name,
+    DROP COLUMN IF EXISTS father_name,
+    DROP COLUMN IF EXISTS dob,
+    DROP COLUMN IF EXISTS address,
+    DROP COLUMN IF EXISTS state_id,
+    DROP COLUMN IF EXISTS district_id,
+    DROP COLUMN IF EXISTS pincode,
+    DROP COLUMN IF EXISTS internal_notes,
+    DROP COLUMN IF EXISTS completed_at,
+    DROP COLUMN IF EXISTS front_file,
+    DROP COLUMN IF EXISTS back_file,
+    DROP COLUMN IF EXISTS proof_file;

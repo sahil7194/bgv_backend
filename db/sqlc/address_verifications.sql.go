@@ -89,7 +89,7 @@ INSERT INTO address_verifications (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, qa_status, qa_comments, internal_notes, area_type, case_type, current_address, reference_name, reference_number, reference_relation, post_office, india_post_id, nearest_police_station, state_id, district_id, pincode, landmark, duration_of_stay, language, verification_mode, vendor_name, vendor_price, sent_on, verification_date, insufficiency_raised_on, insufficiency_cleared_on, proof_file, attachments
 `
 
 type CreateAddressVerificationParams struct {
@@ -119,6 +119,34 @@ func (q *Queries) CreateAddressVerification(ctx context.Context, arg CreateAddre
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.QaStatus,
+		&i.QaComments,
+		&i.InternalNotes,
+		&i.AreaType,
+		&i.CaseType,
+		&i.CurrentAddress,
+		&i.ReferenceName,
+		&i.ReferenceNumber,
+		&i.ReferenceRelation,
+		&i.PostOffice,
+		&i.IndiaPostID,
+		&i.NearestPoliceStation,
+		&i.StateID,
+		&i.DistrictID,
+		&i.Pincode,
+		&i.Landmark,
+		&i.DurationOfStay,
+		&i.Language,
+		&i.VerificationMode,
+		&i.VendorName,
+		&i.VendorPrice,
+		&i.SentOn,
+		&i.VerificationDate,
+		&i.InsufficiencyRaisedOn,
+		&i.InsufficiencyClearedOn,
+		&i.ProofFile,
+		&i.Attachments,
 	)
 	return i, err
 }
@@ -151,7 +179,7 @@ func (q *Queries) ForceDeleteAddressVerification(ctx context.Context, id int32) 
 }
 
 const getAddressVerificationByID = `-- name: GetAddressVerificationByID :one
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, qa_status, qa_comments, internal_notes, area_type, case_type, current_address, reference_name, reference_number, reference_relation, post_office, india_post_id, nearest_police_station, state_id, district_id, pincode, landmark, duration_of_stay, language, verification_mode, vendor_name, vendor_price, sent_on, verification_date, insufficiency_raised_on, insufficiency_cleared_on, proof_file, attachments
 FROM address_verifications
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -168,6 +196,34 @@ func (q *Queries) GetAddressVerificationByID(ctx context.Context, id int32) (Add
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.QaStatus,
+		&i.QaComments,
+		&i.InternalNotes,
+		&i.AreaType,
+		&i.CaseType,
+		&i.CurrentAddress,
+		&i.ReferenceName,
+		&i.ReferenceNumber,
+		&i.ReferenceRelation,
+		&i.PostOffice,
+		&i.IndiaPostID,
+		&i.NearestPoliceStation,
+		&i.StateID,
+		&i.DistrictID,
+		&i.Pincode,
+		&i.Landmark,
+		&i.DurationOfStay,
+		&i.Language,
+		&i.VerificationMode,
+		&i.VendorName,
+		&i.VendorPrice,
+		&i.SentOn,
+		&i.VerificationDate,
+		&i.InsufficiencyRaisedOn,
+		&i.InsufficiencyClearedOn,
+		&i.ProofFile,
+		&i.Attachments,
 	)
 	return i, err
 }
@@ -208,7 +264,7 @@ func (q *Queries) GetAddressVerificationStats(ctx context.Context) (GetAddressVe
 }
 
 const getAddressVerificationsByEmployee = `-- name: GetAddressVerificationsByEmployee :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, qa_status, qa_comments, internal_notes, area_type, case_type, current_address, reference_name, reference_number, reference_relation, post_office, india_post_id, nearest_police_station, state_id, district_id, pincode, landmark, duration_of_stay, language, verification_mode, vendor_name, vendor_price, sent_on, verification_date, insufficiency_raised_on, insufficiency_cleared_on, proof_file, attachments
 FROM address_verifications
 WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC
@@ -232,6 +288,34 @@ func (q *Queries) GetAddressVerificationsByEmployee(ctx context.Context, employe
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.QaRequired,
+			&i.QaStatus,
+			&i.QaComments,
+			&i.InternalNotes,
+			&i.AreaType,
+			&i.CaseType,
+			&i.CurrentAddress,
+			&i.ReferenceName,
+			&i.ReferenceNumber,
+			&i.ReferenceRelation,
+			&i.PostOffice,
+			&i.IndiaPostID,
+			&i.NearestPoliceStation,
+			&i.StateID,
+			&i.DistrictID,
+			&i.Pincode,
+			&i.Landmark,
+			&i.DurationOfStay,
+			&i.Language,
+			&i.VerificationMode,
+			&i.VendorName,
+			&i.VendorPrice,
+			&i.SentOn,
+			&i.VerificationDate,
+			&i.InsufficiencyRaisedOn,
+			&i.InsufficiencyClearedOn,
+			&i.ProofFile,
+			&i.Attachments,
 		); err != nil {
 			return nil, err
 		}
@@ -244,7 +328,7 @@ func (q *Queries) GetAddressVerificationsByEmployee(ctx context.Context, employe
 }
 
 const listAddressVerifications = `-- name: ListAddressVerifications :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, qa_status, qa_comments, internal_notes, area_type, case_type, current_address, reference_name, reference_number, reference_relation, post_office, india_post_id, nearest_police_station, state_id, district_id, pincode, landmark, duration_of_stay, language, verification_mode, vendor_name, vendor_price, sent_on, verification_date, insufficiency_raised_on, insufficiency_cleared_on, proof_file, attachments
 FROM address_verifications
 WHERE CASE $1::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -294,6 +378,34 @@ func (q *Queries) ListAddressVerifications(ctx context.Context, arg ListAddressV
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.QaRequired,
+			&i.QaStatus,
+			&i.QaComments,
+			&i.InternalNotes,
+			&i.AreaType,
+			&i.CaseType,
+			&i.CurrentAddress,
+			&i.ReferenceName,
+			&i.ReferenceNumber,
+			&i.ReferenceRelation,
+			&i.PostOffice,
+			&i.IndiaPostID,
+			&i.NearestPoliceStation,
+			&i.StateID,
+			&i.DistrictID,
+			&i.Pincode,
+			&i.Landmark,
+			&i.DurationOfStay,
+			&i.Language,
+			&i.VerificationMode,
+			&i.VendorName,
+			&i.VendorPrice,
+			&i.SentOn,
+			&i.VerificationDate,
+			&i.InsufficiencyRaisedOn,
+			&i.InsufficiencyClearedOn,
+			&i.ProofFile,
+			&i.Attachments,
 		); err != nil {
 			return nil, err
 		}
@@ -329,7 +441,7 @@ SET employee_id = COALESCE($1, employee_id),
     initiated_at = COALESCE($4, initiated_at),
     updated_at = NOW()
 WHERE id = $5 AND deleted_at IS NULL
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, qa_status, qa_comments, internal_notes, area_type, case_type, current_address, reference_name, reference_number, reference_relation, post_office, india_post_id, nearest_police_station, state_id, district_id, pincode, landmark, duration_of_stay, language, verification_mode, vendor_name, vendor_price, sent_on, verification_date, insufficiency_raised_on, insufficiency_cleared_on, proof_file, attachments
 `
 
 type UpdateAddressVerificationParams struct {
@@ -359,6 +471,34 @@ func (q *Queries) UpdateAddressVerification(ctx context.Context, arg UpdateAddre
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.QaStatus,
+		&i.QaComments,
+		&i.InternalNotes,
+		&i.AreaType,
+		&i.CaseType,
+		&i.CurrentAddress,
+		&i.ReferenceName,
+		&i.ReferenceNumber,
+		&i.ReferenceRelation,
+		&i.PostOffice,
+		&i.IndiaPostID,
+		&i.NearestPoliceStation,
+		&i.StateID,
+		&i.DistrictID,
+		&i.Pincode,
+		&i.Landmark,
+		&i.DurationOfStay,
+		&i.Language,
+		&i.VerificationMode,
+		&i.VendorName,
+		&i.VendorPrice,
+		&i.SentOn,
+		&i.VerificationDate,
+		&i.InsufficiencyRaisedOn,
+		&i.InsufficiencyClearedOn,
+		&i.ProofFile,
+		&i.Attachments,
 	)
 	return i, err
 }

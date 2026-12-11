@@ -1,0 +1,27 @@
+-- Reference verification form fields.
+-- "Client Remarks" is client_review; "Initiation Date" is initiated_at.
+ALTER TABLE reference_verifications
+    ADD COLUMN IF NOT EXISTS qa_required BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS reference_type VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS comments TEXT,
+    ADD COLUMN IF NOT EXISTS reference_name VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS reference_company_name VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS association_with_reference VARCHAR(150),
+    ADD COLUMN IF NOT EXISTS reference_number VARCHAR(30),
+    ADD COLUMN IF NOT EXISTS reference_email VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS known_since VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS source VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS work_performance VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS professionalism VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS teamwork VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS potential_red_flags VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS potential_red_flag_remarks TEXT,
+    ADD COLUMN IF NOT EXISTS integrity_issues VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS integrity_issue_remarks TEXT,
+    ADD COLUMN IF NOT EXISTS specific_achievements TEXT,
+    ADD COLUMN IF NOT EXISTS reason_for_leaving TEXT,
+    ADD COLUMN IF NOT EXISTS verification_date TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS insufficiency_raised_on TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS insufficiency_cleared_on TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS proof_file TEXT,
+    ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb;
