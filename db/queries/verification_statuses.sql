@@ -13,6 +13,15 @@ INSERT INTO verification_statuses (
 )
 RETURNING *;
 
+-- name: GetInitialVerificationStatus :one
+-- The status new checks start in: the oldest live, active status of type
+-- 'pending' (seeded as "New").
+SELECT id
+FROM verification_statuses
+WHERE deleted_at IS NULL AND is_active AND type = 'pending'
+ORDER BY id
+LIMIT 1;
+
 -- name: GetVerificationStatusByID :one
 SELECT *
 FROM verification_statuses

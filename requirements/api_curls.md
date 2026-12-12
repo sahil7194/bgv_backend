@@ -526,6 +526,8 @@ curl -s -X PUT $BASE/api/employees/1 \
 curl -s -X DELETE $BASE/api/employees/1 -H "Authorization: Bearer $TOKEN"
 ```
 
+When the employee is created in a lot, the verification records listed in the lot's `settings.verifications` are created with them: `count` records of each check type, in the active status of type `pending` (seeded as "New"), not yet initiated. Names like `education_verification`, `education_verifications` or `education` all mean education; names that aren't one of the eight check types are skipped. The response then includes `verifications_created`, e.g. `{"education": 2, "identity": 1}`. If the lot asks for checks and no active `pending` status exists, the request fails with 422 on `lot_id` and nothing is saved. This happens only on create, not when an employee's lot changes later.
+
 The lot must belong to the employee's company. Employees never sign in and have no password; a `password` sent in the body is ignored.
 
 ## Verifications

@@ -26,7 +26,6 @@ type employeeRefs struct{ companies, lots refCache }
 
 func newEmployeeRefs() employeeRefs { return employeeRefs{companies: refCache{}, lots: refCache{}} }
 
-// employee rows from every query share GetEmployeeByIDRow's layout, so they convert directly.
 func (c *EmployeeController) toResource(ctx context.Context, refs employeeRefs, e db.Employee) (resources.EmployeeResource, error) {
 	res := resources.NewEmployeeResource(e)
 	var err error
@@ -118,6 +117,7 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var e db.Employee
+	var created map[string]int
 	err := c.inTx(r.Context(), func(q *db.Queries) error {
 		row, err := q.CreateEmployee(r.Context(), db.CreateEmployeeParams{
 			FirstName:   *req.FirstName,
@@ -139,13 +139,26 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		return checkLotCompany(r.Context(), q, e)
+		if err := checkLotCompany(r.Context(), q, e); err != nil {
+			return err
+		}
+		// Add the checks the lot is set up for (settings.verifications).
+		created, err = createLotChecks(r.Context(), q, e)
+		return err
 	})
 	if err != nil {
 		writeDBError(w, "create employee", err)
 		return
 	}
-	c.respond(w, r, http.StatusCreated, "employee created successfully", e)
+	res, err := c.toResource(r.Context(), newEmployeeRefs(), e)
+	if err != nil {
+		serverError(w, "employee resource", err)
+		return
+	}
+	if len(created) > 0 {
+		res.VerificationsCreated = created
+	}
+	utils.Success(w, http.StatusCreated, "employee created successfully", res)
 }
 
 // Show GET /api/employees/{id}

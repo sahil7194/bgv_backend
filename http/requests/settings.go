@@ -6,14 +6,21 @@ import (
 	"math"
 )
 
-const maxSettingsBytes = 64 << 10
+const (
+	maxSettingsBytes = 64 << 10
+	// maxCheckCount caps how many records of one check type a new employee in
+	// the lot gets.
+	maxCheckCount = 50
+)
 
 // validateSettings checks a lot's settings JSON. Any keys are allowed, since the
 // configuration differs by lot; only the known parts are type-checked:
 //
 //	{"verifications": {"<any check name>": {"count": 2, "price": 20}, ...}}
 //
-// count must be a whole number >= 0 and price a number >= 0 when present.
+// count must be a whole number from 0 to 50 and price a number >= 0 when present.
+// When an employee is created in the lot, count records of each known check type
+// are created for them (see controllers.createLotChecks).
 func validateSettings(errs Errors, raw json.RawMessage) {
 	if len(raw) > maxSettingsBytes {
 		errs.add("settings", "settings must be at most 64 KB")
@@ -45,8 +52,8 @@ func validateSettings(errs Errors, raw json.RawMessage) {
 			continue
 		}
 		if c, ok := entry["count"]; ok {
-			if n, ok := number(c); !ok || n < 0 || n != math.Trunc(n) {
-				errs.add(field+".count", "count must be a whole number of 0 or more")
+			if n, ok := number(c); !ok || n < 0 || n > maxCheckCount || n != math.Trunc(n) {
+				errs.add(field+".count", "count must be a whole number from 0 to 50")
 			}
 		}
 		if p, ok := entry["price"]; ok {

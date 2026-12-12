@@ -17,6 +17,9 @@ type EmployeeResource struct {
 	CreatedAt   string  `json:"created_at"`
 	UpdatedAt   string  `json:"updated_at"`
 	DeletedAt   *string `json:"deleted_at"`
+	// VerificationsCreated: only on create, the checks added from the lot's
+	// settings per type, e.g. {"education": 2, "identity": 1}.
+	VerificationsCreated map[string]int `json:"verifications_created,omitempty"`
 }
 
 // NewEmployeeResource fills the scalar fields; relations are set by the caller.

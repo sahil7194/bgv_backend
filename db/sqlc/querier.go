@@ -331,6 +331,9 @@ type Querier interface {
 	GetIdentityVerificationByID(ctx context.Context, id int32) (IdentityVerification, error)
 	GetIdentityVerificationStats(ctx context.Context) (GetIdentityVerificationStatsRow, error)
 	GetIdentityVerificationsByEmployee(ctx context.Context, employeeID int32) ([]IdentityVerification, error)
+	// The status new checks start in: the oldest live, active status of type
+	// 'pending' (seeded as "New").
+	GetInitialVerificationStatus(ctx context.Context) (int32, error)
 	GetLevelByID(ctx context.Context, id int32) (Level, error)
 	// Includes soft-deleted rows: for nested relations and trash actions.
 	GetLevelByIDWithTrashed(ctx context.Context, id int32) (Level, error)
