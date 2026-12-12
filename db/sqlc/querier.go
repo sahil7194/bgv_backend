@@ -236,6 +236,12 @@ type Querier interface {
 	EmployeeCheckProgress(ctx context.Context, employeeID int32) ([]EmployeeCheckProgressRow, error)
 	// Worst rank per employee and check type, for the employees in scope (verification summary).
 	EmployeeCheckRanks(ctx context.Context, arg EmployeeCheckRanksParams) ([]EmployeeCheckRanksRow, error)
+	// Counts behind the stats endpoints (GET /api/companies/{id}/stats, /api/lots/stats,
+	// /api/verifications/{type}/status-counts). Ranks come from verification_check_ranks:
+	// 0 = no records yet, 1 cleared … 7 discrepancy.
+	// Live employees per lot and worst check rank (0 when they have no records), for one
+	// company and/or the given lots. Pass NULL to skip a filter.
+	EmployeeRankCountsByLot(ctx context.Context, arg EmployeeRankCountsByLotParams) ([]EmployeeRankCountsByLotRow, error)
 	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteAddress(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
@@ -374,6 +380,8 @@ type Querier interface {
 	GetVerificationStatusStats(ctx context.Context) (GetVerificationStatusStatsRow, error)
 	// Mark every open token for an email as used (e.g. before issuing a new one).
 	InvalidatePasswordResetsByEmail(ctx context.Context, email string) error
+	// Every active status, in the order the status tabs show them.
+	ListActiveVerificationStatuses(ctx context.Context) ([]ListActiveVerificationStatusesRow, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListAddressTypes(ctx context.Context, arg ListAddressTypesParams) ([]AddressType, error)
@@ -578,6 +586,9 @@ type Querier interface {
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
 	// Partial update: NULL params keep the existing value.
 	UpdateVerificationStatus(ctx context.Context, arg UpdateVerificationStatusParams) (VerificationStatus, error)
+	// Live records of one check type per verification status, for an employee, company
+	// and/or lot (NULL skips a filter). Records of deleted employees are left out.
+	VerificationRecordCountsByStatus(ctx context.Context, arg VerificationRecordCountsByStatusParams) ([]VerificationRecordCountsByStatusRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

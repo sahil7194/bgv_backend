@@ -601,3 +601,25 @@ Matches employees (name, email, mobile), companies (name, official name) and lot
 ```bash
 curl -s "$BASE/api/search?q=asha&limit=5" -H "Authorization: Bearer $TOKEN"
 ```
+
+## Stats
+
+Counts a page shows, one call each. `overall` uses the same keys as `GET /api/verification-summary` (`not_started`, `cleared`, `closed`, `initiated`, `in_progress`, `on_hold`, `insufficient`, `discrepancy`): each live employee is counted once, at their worst check status from the `verification_check_ranks` view, `not_started` when they have no records, so the values add up to `employees`.
+
+A company's lot, contact and employee counts (live rows, active and inactive) and its employees' overall status. 404 when the company doesn't exist.
+
+```bash
+curl -s $BASE/api/companies/1/stats -H "Authorization: Bearer $TOKEN"
+```
+
+The same page of lots as `GET /api/lots` (filters `company_id`, `search`, `is_active`, `page`, `per_page`; same order), each with `employees` and `overall` instead of the lot's other fields.
+
+```bash
+curl -s "$BASE/api/lots/stats?company_id=1&page=1&per_page=10" -H "Authorization: Bearer $TOKEN"
+```
+
+Records of one check type (`identity`, `education`, `address`, `icr`, `pcc`, `employment`, `reference`, `document`; anything else is 404) per active verification status, ordered by title, with 0 for unused ones. `total` counts every live record for the filters, whatever its status. Optional filters: `employee_id`, `company_id`, `lot_id`. Records of deleted employees are left out.
+
+```bash
+curl -s "$BASE/api/verifications/education/status-counts?employee_id=1" -H "Authorization: Bearer $TOKEN"
+```

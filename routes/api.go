@@ -106,6 +106,12 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	mux.Handle("GET /api/employees/{id}/verification-progress", auth(http.HandlerFunc(dashboard.EmployeeProgress)))
 	mux.Handle("GET /api/search", auth(http.HandlerFunc(dashboard.Search)))
 
+	// Stats: counts a page shows, in one call each.
+	stats := controllers.NewStatsController(pool, q)
+	mux.Handle("GET /api/companies/{id}/stats", auth(http.HandlerFunc(stats.Company)))
+	mux.Handle("GET /api/lots/stats", auth(http.HandlerFunc(stats.Lots)))
+	mux.Handle("GET /api/verifications/{type}/status-counts", auth(http.HandlerFunc(stats.VerificationStatuses)))
+
 	// Verification files: the returned path goes in a verification's *_file columns.
 	uploads := controllers.NewUploadController(cfg.UploadDir, cfg.UploadMaxMB)
 	mux.Handle("POST /api/uploads", auth(http.HandlerFunc(uploads.Store)))
