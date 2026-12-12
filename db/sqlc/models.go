@@ -197,7 +197,6 @@ type Employee struct {
 	DateOfBirth pgtype.Date      `json:"date_of_birth"`
 	Email       string           `json:"email"`
 	Mobile      pgtype.Text      `json:"mobile"`
-	Password    pgtype.Text      `json:"password"`
 	CompanyID   int32            `json:"company_id"`
 	LotID       pgtype.Int4      `json:"lot_id"`
 	IsActive    bool             `json:"is_active"`

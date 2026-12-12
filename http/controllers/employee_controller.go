@@ -27,7 +27,7 @@ type employeeRefs struct{ companies, lots refCache }
 func newEmployeeRefs() employeeRefs { return employeeRefs{companies: refCache{}, lots: refCache{}} }
 
 // employee rows from every query share GetEmployeeByIDRow's layout, so they convert directly.
-func (c *EmployeeController) toResource(ctx context.Context, refs employeeRefs, e db.GetEmployeeByIDRow) (resources.EmployeeResource, error) {
+func (c *EmployeeController) toResource(ctx context.Context, refs employeeRefs, e db.Employee) (resources.EmployeeResource, error) {
 	res := resources.NewEmployeeResource(e)
 	var err error
 	if res.Company, err = refs.companies.get(ctx, e.CompanyID, companyName(c.q)); err != nil {
@@ -39,7 +39,7 @@ func (c *EmployeeController) toResource(ctx context.Context, refs employeeRefs, 
 	return res, nil
 }
 
-func (c *EmployeeController) respond(w http.ResponseWriter, r *http.Request, status int, msg string, e db.GetEmployeeByIDRow) {
+func (c *EmployeeController) respond(w http.ResponseWriter, r *http.Request, status int, msg string, e db.Employee) {
 	res, err := c.toResource(r.Context(), newEmployeeRefs(), e)
 	if err != nil {
 		serverError(w, "employee resource", err)
@@ -49,7 +49,7 @@ func (c *EmployeeController) respond(w http.ResponseWriter, r *http.Request, sta
 }
 
 // checkLotCompany rejects a lot that belongs to a different company (checked on the stored row).
-func checkLotCompany(ctx context.Context, q *db.Queries, e db.GetEmployeeByIDRow) error {
+func checkLotCompany(ctx context.Context, q *db.Queries, e db.Employee) error {
 	if !e.LotID.Valid {
 		return nil
 	}
@@ -101,7 +101,7 @@ func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 	refs := newEmployeeRefs()
 	items := make([]resources.EmployeeResource, 0, len(rows))
 	for _, row := range rows {
-		res, err := c.toResource(r.Context(), refs, db.GetEmployeeByIDRow(row))
+		res, err := c.toResource(r.Context(), refs, row)
 		if err != nil {
 			serverError(w, "list employees", err)
 			return
@@ -117,7 +117,7 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req, func() map[string]string { return req.Validate(false) }) {
 		return
 	}
-	var e db.GetEmployeeByIDRow
+	var e db.Employee
 	err := c.inTx(r.Context(), func(q *db.Queries) error {
 		row, err := q.CreateEmployee(r.Context(), db.CreateEmployeeParams{
 			FirstName:   *req.FirstName,
@@ -132,7 +132,7 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		e = db.GetEmployeeByIDRow(row)
+		e = row
 		if req.IsActive != nil && !*req.IsActive {
 			e.IsActive = false
 			if err := q.SetEmployeeActive(r.Context(), db.SetEmployeeActiveParams{ID: e.ID, IsActive: false}); err != nil {
@@ -172,7 +172,7 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req, func() map[string]string { return req.Validate(true) }) {
 		return
 	}
-	var e db.GetEmployeeByIDRow
+	var e db.Employee
 	err := c.inTx(r.Context(), func(q *db.Queries) error {
 		row, err := q.UpdateEmployee(r.Context(), db.UpdateEmployeeParams{
 			ID:          id,
@@ -188,7 +188,7 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		e = db.GetEmployeeByIDRow(row)
+		e = row
 		if req.IsActive != nil && *req.IsActive != e.IsActive {
 			e.IsActive = *req.IsActive
 			if err := q.SetEmployeeActive(r.Context(), db.SetEmployeeActiveParams{ID: id, IsActive: *req.IsActive}); err != nil {

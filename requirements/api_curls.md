@@ -507,7 +507,7 @@ curl -s "$BASE/api/employees?company_id=1&lot_id=1&is_active=true" -H "Authoriza
 ```bash
 curl -s -X POST $BASE/api/employees \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"first_name":"test","last_name":"test","gender":"male","date_of_birth":"30-08-1999","email":"employee@user.com","mobile":1234567890,"password":"test@1234","is_active":true,"company_id":1,"lot_id":1}'
+  -d '{"first_name":"test","last_name":"test","gender":"male","date_of_birth":"30-08-1999","email":"employee@user.com","mobile":1234567890,"is_active":true,"company_id":1,"lot_id":1}'
 ```
 
 ```bash
@@ -524,7 +524,7 @@ curl -s -X PUT $BASE/api/employees/1 \
 curl -s -X DELETE $BASE/api/employees/1 -H "Authorization: Bearer $TOKEN"
 ```
 
-The lot must belong to the employee's company. `password` is optional on update.
+The lot must belong to the employee's company. Employees never sign in and have no password; a `password` sent in the body is ignored.
 
 ## Verifications
 

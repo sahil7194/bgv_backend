@@ -174,26 +174,10 @@ type CreateEmployeeParams struct {
 	LotID       pgtype.Int4 `json:"lot_id"`
 }
 
-type CreateEmployeeRow struct {
-	ID          int32            `json:"id"`
-	FirstName   string           `json:"first_name"`
-	LastName    pgtype.Text      `json:"last_name"`
-	Gender      pgtype.Text      `json:"gender"`
-	DateOfBirth pgtype.Date      `json:"date_of_birth"`
-	Email       string           `json:"email"`
-	Mobile      pgtype.Text      `json:"mobile"`
-	CompanyID   int32            `json:"company_id"`
-	LotID       pgtype.Int4      `json:"lot_id"`
-	IsActive    bool             `json:"is_active"`
-	CreatedAt   pgtype.Timestamp `json:"created_at"`
-	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
-	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
-}
-
 // ==========================================
 // EMPLOYEES
 // ==========================================
-func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) (CreateEmployeeRow, error) {
+func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) (Employee, error) {
 	row := q.db.QueryRow(ctx, createEmployee,
 		arg.FirstName,
 		arg.LastName,
@@ -204,7 +188,7 @@ func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) 
 		arg.CompanyID,
 		arg.LotID,
 	)
-	var i CreateEmployeeRow
+	var i Employee
 	err := row.Scan(
 		&i.ID,
 		&i.FirstName,
@@ -298,25 +282,9 @@ FROM employees
 WHERE email = $1 AND deleted_at IS NULL
 `
 
-type GetEmployeeByEmailRow struct {
-	ID          int32            `json:"id"`
-	FirstName   string           `json:"first_name"`
-	LastName    pgtype.Text      `json:"last_name"`
-	Gender      pgtype.Text      `json:"gender"`
-	DateOfBirth pgtype.Date      `json:"date_of_birth"`
-	Email       string           `json:"email"`
-	Mobile      pgtype.Text      `json:"mobile"`
-	CompanyID   int32            `json:"company_id"`
-	LotID       pgtype.Int4      `json:"lot_id"`
-	IsActive    bool             `json:"is_active"`
-	CreatedAt   pgtype.Timestamp `json:"created_at"`
-	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
-	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
-}
-
-func (q *Queries) GetEmployeeByEmail(ctx context.Context, email string) (GetEmployeeByEmailRow, error) {
+func (q *Queries) GetEmployeeByEmail(ctx context.Context, email string) (Employee, error) {
 	row := q.db.QueryRow(ctx, getEmployeeByEmail, email)
-	var i GetEmployeeByEmailRow
+	var i Employee
 	err := row.Scan(
 		&i.ID,
 		&i.FirstName,
@@ -335,56 +303,15 @@ func (q *Queries) GetEmployeeByEmail(ctx context.Context, email string) (GetEmpl
 	return i, err
 }
 
-const getEmployeeByEmailForAuth = `-- name: GetEmployeeByEmailForAuth :one
-SELECT id, email, password, is_active
-FROM employees
-WHERE email = $1 AND deleted_at IS NULL
-`
-
-type GetEmployeeByEmailForAuthRow struct {
-	ID       int32       `json:"id"`
-	Email    string      `json:"email"`
-	Password pgtype.Text `json:"password"`
-	IsActive bool        `json:"is_active"`
-}
-
-func (q *Queries) GetEmployeeByEmailForAuth(ctx context.Context, email string) (GetEmployeeByEmailForAuthRow, error) {
-	row := q.db.QueryRow(ctx, getEmployeeByEmailForAuth, email)
-	var i GetEmployeeByEmailForAuthRow
-	err := row.Scan(
-		&i.ID,
-		&i.Email,
-		&i.Password,
-		&i.IsActive,
-	)
-	return i, err
-}
-
 const getEmployeeByID = `-- name: GetEmployeeByID :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
 FROM employees
 WHERE id = $1 AND deleted_at IS NULL
 `
 
-type GetEmployeeByIDRow struct {
-	ID          int32            `json:"id"`
-	FirstName   string           `json:"first_name"`
-	LastName    pgtype.Text      `json:"last_name"`
-	Gender      pgtype.Text      `json:"gender"`
-	DateOfBirth pgtype.Date      `json:"date_of_birth"`
-	Email       string           `json:"email"`
-	Mobile      pgtype.Text      `json:"mobile"`
-	CompanyID   int32            `json:"company_id"`
-	LotID       pgtype.Int4      `json:"lot_id"`
-	IsActive    bool             `json:"is_active"`
-	CreatedAt   pgtype.Timestamp `json:"created_at"`
-	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
-	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
-}
-
-func (q *Queries) GetEmployeeByID(ctx context.Context, id int32) (GetEmployeeByIDRow, error) {
+func (q *Queries) GetEmployeeByID(ctx context.Context, id int32) (Employee, error) {
 	row := q.db.QueryRow(ctx, getEmployeeByID, id)
-	var i GetEmployeeByIDRow
+	var i Employee
 	err := row.Scan(
 		&i.ID,
 		&i.FirstName,
@@ -409,26 +336,10 @@ FROM employees
 WHERE id = $1
 `
 
-type GetEmployeeByIDWithTrashedRow struct {
-	ID          int32            `json:"id"`
-	FirstName   string           `json:"first_name"`
-	LastName    pgtype.Text      `json:"last_name"`
-	Gender      pgtype.Text      `json:"gender"`
-	DateOfBirth pgtype.Date      `json:"date_of_birth"`
-	Email       string           `json:"email"`
-	Mobile      pgtype.Text      `json:"mobile"`
-	CompanyID   int32            `json:"company_id"`
-	LotID       pgtype.Int4      `json:"lot_id"`
-	IsActive    bool             `json:"is_active"`
-	CreatedAt   pgtype.Timestamp `json:"created_at"`
-	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
-	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
-}
-
 // Includes soft-deleted rows: for nested relations and trash actions.
-func (q *Queries) GetEmployeeByIDWithTrashed(ctx context.Context, id int32) (GetEmployeeByIDWithTrashedRow, error) {
+func (q *Queries) GetEmployeeByIDWithTrashed(ctx context.Context, id int32) (Employee, error) {
 	row := q.db.QueryRow(ctx, getEmployeeByIDWithTrashed, id)
-	var i GetEmployeeByIDWithTrashedRow
+	var i Employee
 	err := row.Scan(
 		&i.ID,
 		&i.FirstName,
@@ -516,25 +427,9 @@ type ListEmployeesParams struct {
 	Limit     int32       `json:"limit"`
 }
 
-type ListEmployeesRow struct {
-	ID          int32            `json:"id"`
-	FirstName   string           `json:"first_name"`
-	LastName    pgtype.Text      `json:"last_name"`
-	Gender      pgtype.Text      `json:"gender"`
-	DateOfBirth pgtype.Date      `json:"date_of_birth"`
-	Email       string           `json:"email"`
-	Mobile      pgtype.Text      `json:"mobile"`
-	CompanyID   int32            `json:"company_id"`
-	LotID       pgtype.Int4      `json:"lot_id"`
-	IsActive    bool             `json:"is_active"`
-	CreatedAt   pgtype.Timestamp `json:"created_at"`
-	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
-	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
-}
-
 // Paginated list. All filters are optional (pass NULL to skip).
 // trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
-func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([]ListEmployeesRow, error) {
+func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([]Employee, error) {
 	rows, err := q.db.Query(ctx, listEmployees,
 		arg.Trashed,
 		arg.Search,
@@ -549,9 +444,9 @@ func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListEmployeesRow{}
+	items := []Employee{}
 	for rows.Next() {
-		var i ListEmployeesRow
+		var i Employee
 		if err := rows.Scan(
 			&i.ID,
 			&i.FirstName,
@@ -638,24 +533,8 @@ type UpdateEmployeeParams struct {
 	ID          int32       `json:"id"`
 }
 
-type UpdateEmployeeRow struct {
-	ID          int32            `json:"id"`
-	FirstName   string           `json:"first_name"`
-	LastName    pgtype.Text      `json:"last_name"`
-	Gender      pgtype.Text      `json:"gender"`
-	DateOfBirth pgtype.Date      `json:"date_of_birth"`
-	Email       string           `json:"email"`
-	Mobile      pgtype.Text      `json:"mobile"`
-	CompanyID   int32            `json:"company_id"`
-	LotID       pgtype.Int4      `json:"lot_id"`
-	IsActive    bool             `json:"is_active"`
-	CreatedAt   pgtype.Timestamp `json:"created_at"`
-	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
-	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
-}
-
 // Partial update: NULL params keep the existing value.
-func (q *Queries) UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) (UpdateEmployeeRow, error) {
+func (q *Queries) UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) (Employee, error) {
 	row := q.db.QueryRow(ctx, updateEmployee,
 		arg.FirstName,
 		arg.LastName,
@@ -667,7 +546,7 @@ func (q *Queries) UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) 
 		arg.LotID,
 		arg.ID,
 	)
-	var i UpdateEmployeeRow
+	var i Employee
 	err := row.Scan(
 		&i.ID,
 		&i.FirstName,

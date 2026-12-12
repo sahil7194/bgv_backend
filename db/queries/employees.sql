@@ -129,11 +129,6 @@ SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
 FROM employees
 WHERE email = $1 AND deleted_at IS NULL;
 
--- name: GetEmployeeByEmailForAuth :one
-SELECT id, email, password, is_active
-FROM employees
-WHERE email = $1 AND deleted_at IS NULL;
-
 -- name: GetEmployeeByIDWithTrashed :one
 -- Includes soft-deleted rows: for nested relations and trash actions.
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at

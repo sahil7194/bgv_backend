@@ -8,7 +8,7 @@ import (
 )
 
 // Per-check and overall status per employee, counts per lot, and the
-// check_status filter on /api/employees. Employees need no password.
+// check_status filter on /api/employees. Employees have no password column.
 func TestVerificationSummaryAPI(t *testing.T) {
 	a := newAPI(t)
 	company := newCompany(a, "Acme")
@@ -19,9 +19,10 @@ func TestVerificationSummaryAPI(t *testing.T) {
 	}
 	cleared, progress, fresh, elsewhere := emp("cleared", lot), emp("progress", lot), emp("fresh", lot), emp("elsewhere", other)
 
-	var stored *string
-	if err := testPool.QueryRow(context.Background(), "SELECT password FROM employees WHERE id = $1", fresh).Scan(&stored); err != nil || stored != nil {
-		t.Fatalf("employee password = %v, %v; want NULL", stored, err)
+	var hasPassword bool
+	if err := testPool.QueryRow(context.Background(),
+		"SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'employees' AND column_name = 'password')").Scan(&hasPassword); err != nil || hasPassword {
+		t.Fatalf("employees.password column exists = %v, %v; want dropped", hasPassword, err)
 	}
 
 	status := func(title, typ string) int {

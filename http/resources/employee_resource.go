@@ -2,7 +2,7 @@ package resources
 
 import db "backend_bgv/db/sqlc"
 
-// EmployeeResource never includes the password hash.
+// EmployeeResource is an employee as the API returns it (employees have no password).
 type EmployeeResource struct {
 	ID          int32   `json:"id"`
 	FirstName   string  `json:"first_name"`
@@ -20,7 +20,7 @@ type EmployeeResource struct {
 }
 
 // NewEmployeeResource fills the scalar fields; relations are set by the caller.
-func NewEmployeeResource(e db.GetEmployeeByIDRow) EmployeeResource {
+func NewEmployeeResource(e db.Employee) EmployeeResource {
 	return EmployeeResource{
 		ID:          e.ID,
 		FirstName:   e.FirstName,

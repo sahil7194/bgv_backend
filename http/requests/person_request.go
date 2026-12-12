@@ -16,14 +16,12 @@ type PersonFields struct {
 	DateOfBirth *string     `json:"date_of_birth"`
 	Email       *string     `json:"email"`
 	Mobile      *FlexString `json:"mobile"`
-	Password    *string     `json:"password"`
 	IsActive    *bool       `json:"is_active"`
 }
 
 // validate checks the shared fields; on create (partial=false) first_name and
-// email are required, and password too when withPassword is set (users sign in,
-// employees don't: their password is ignored).
-func (p *PersonFields) validate(errs Errors, partial, withPassword bool) {
+// email are required.
+func (p *PersonFields) validate(errs Errors, partial bool) {
 	str(errs, "first_name", p.FirstName, !partial, 100)
 	str(errs, "last_name", p.LastName, false, 100)
 
@@ -61,20 +59,6 @@ func (p *PersonFields) validate(errs Errors, partial, withPassword bool) {
 		}
 	}
 
-	if !withPassword {
-		p.Password = nil
-		return
-	}
-	switch {
-	case p.Password == nil || *p.Password == "":
-		if !partial {
-			errs.add("password", "password is required")
-		}
-	case len(*p.Password) < minPasswordLength:
-		errs.add("password", "password must be at least 8 characters")
-	case len(*p.Password) > 72:
-		errs.add("password", "password must be at most 72 characters")
-	}
 }
 
 func validMobile(m string) bool {
@@ -108,22 +92,35 @@ func (p *PersonFields) DOB() *time.Time {
 	return &t
 }
 
-// UserRequest is the create/update body for /api/users.
+// UserRequest is the create/update body for /api/users. Users sign in, so they
+// have a password: required on create, optional on update.
 type UserRequest struct {
 	PersonFields
-	TeamID  *ID `json:"team_id"`
-	LevelID *ID `json:"level_id"`
+	Password *string `json:"password"`
+	TeamID   *ID     `json:"team_id"`
+	LevelID  *ID     `json:"level_id"`
 }
 
 func (r *UserRequest) Validate(partial bool) Errors {
 	errs := Errors{}
-	r.validate(errs, partial, true)
+	r.validate(errs, partial)
+	switch {
+	case r.Password == nil || *r.Password == "":
+		if !partial {
+			errs.add("password", "password is required")
+		}
+	case len(*r.Password) < minPasswordLength:
+		errs.add("password", "password must be at least 8 characters")
+	case len(*r.Password) > 72:
+		errs.add("password", "password must be at most 72 characters")
+	}
 	id(errs, "team_id", r.TeamID, false)
 	id(errs, "level_id", r.LevelID, false)
 	return errs
 }
 
-// EmployeeRequest is the create/update body for /api/employees. Employees have no password.
+// EmployeeRequest is the create/update body for /api/employees. Employees never
+// sign in and have no password; a password field in the body is ignored.
 type EmployeeRequest struct {
 	PersonFields
 	CompanyID *ID `json:"company_id"`
@@ -132,7 +129,7 @@ type EmployeeRequest struct {
 
 func (r *EmployeeRequest) Validate(partial bool) Errors {
 	errs := Errors{}
-	r.validate(errs, partial, false)
+	r.validate(errs, partial)
 	id(errs, "company_id", r.CompanyID, !partial)
 	id(errs, "lot_id", r.LotID, false)
 	return errs

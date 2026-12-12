@@ -123,7 +123,7 @@ type Querier interface {
 	// ==========================================
 	// EMPLOYEES
 	// ==========================================
-	CreateEmployee(ctx context.Context, arg CreateEmployeeParams) (CreateEmployeeRow, error)
+	CreateEmployee(ctx context.Context, arg CreateEmployeeParams) (Employee, error)
 	// ==========================================
 	// EMPLOYMENT_VERIFICATIONS
 	// ==========================================
@@ -317,11 +317,10 @@ type Querier interface {
 	GetEducationVerificationByID(ctx context.Context, id int32) (EducationVerification, error)
 	GetEducationVerificationStats(ctx context.Context) (GetEducationVerificationStatsRow, error)
 	GetEducationVerificationsByEmployee(ctx context.Context, employeeID int32) ([]EducationVerification, error)
-	GetEmployeeByEmail(ctx context.Context, email string) (GetEmployeeByEmailRow, error)
-	GetEmployeeByEmailForAuth(ctx context.Context, email string) (GetEmployeeByEmailForAuthRow, error)
-	GetEmployeeByID(ctx context.Context, id int32) (GetEmployeeByIDRow, error)
+	GetEmployeeByEmail(ctx context.Context, email string) (Employee, error)
+	GetEmployeeByID(ctx context.Context, id int32) (Employee, error)
 	// Includes soft-deleted rows: for nested relations and trash actions.
-	GetEmployeeByIDWithTrashed(ctx context.Context, id int32) (GetEmployeeByIDWithTrashedRow, error)
+	GetEmployeeByIDWithTrashed(ctx context.Context, id int32) (Employee, error)
 	GetEmployeeStats(ctx context.Context) (GetEmployeeStatsRow, error)
 	GetEmploymentVerificationByID(ctx context.Context, id int32) (EmploymentVerification, error)
 	GetEmploymentVerificationStats(ctx context.Context) (GetEmploymentVerificationStatsRow, error)
@@ -404,7 +403,7 @@ type Querier interface {
 	ListEducationVerifications(ctx context.Context, arg ListEducationVerificationsParams) ([]EducationVerification, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
-	ListEmployees(ctx context.Context, arg ListEmployeesParams) ([]ListEmployeesRow, error)
+	ListEmployees(ctx context.Context, arg ListEmployeesParams) ([]Employee, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListEmploymentVerifications(ctx context.Context, arg ListEmploymentVerificationsParams) ([]EmploymentVerification, error)
@@ -548,7 +547,7 @@ type Querier interface {
 	// Partial update: NULL params keep the existing value.
 	UpdateEducationVerification(ctx context.Context, arg UpdateEducationVerificationParams) (EducationVerification, error)
 	// Partial update: NULL params keep the existing value.
-	UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) (UpdateEmployeeRow, error)
+	UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) (Employee, error)
 	// Partial update: NULL params keep the existing value.
 	UpdateEmploymentVerification(ctx context.Context, arg UpdateEmploymentVerificationParams) (EmploymentVerification, error)
 	// Partial update: NULL params keep the existing value.
