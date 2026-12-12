@@ -99,6 +99,7 @@ func newAPI(t *testing.T) *api {
 	if _, err := testPool.Exec(ctx, `
 		TRUNCATE identity_verifications, education_verifications, address_verifications,
 		         pcc_verifications, employment_verifications, reference_verifications,
+		         icr_verifications, document_verifications,
 		         verification_statuses, employees, contacts, contact_types, lots, companies,
 		         addresses, address_types, talukas, districts, states, countries,
 		         password_resets, users, levels, teams
@@ -119,6 +120,7 @@ func newAPI(t *testing.T) *api {
 	cfg := config.AppConfig{
 		Name: "BGV", Env: "test", JWTSecret: "0123456789abcdef0123456789abcdef",
 		JWTTTL: time.Hour, PasswordResetTTL: time.Hour,
+		DataEncryptionKey: "test-data-key-0123456789abcdef0123", UploadDir: t.TempDir(), UploadMaxMB: 1,
 	}
 	a := &api{t: t, h: Register(cfg, testPool), adminID: adminID}
 	res := a.call(http.MethodPost, "/api/auth/login", map[string]any{"email": adminEmail, "password": adminPassword}, false)

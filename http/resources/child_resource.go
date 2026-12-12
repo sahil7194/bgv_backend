@@ -16,6 +16,8 @@ type ChildResource struct {
 	CreatedAt string
 	UpdatedAt string
 	DeletedAt *string
+	// Settings is included only when set (lots).
+	Settings json.RawMessage
 }
 
 func (c ChildResource) MarshalJSON() ([]byte, error) {
@@ -32,6 +34,12 @@ func (c ChildResource) MarshalJSON() ([]byte, error) {
 		{"created_at", c.CreatedAt},
 		{"updated_at", c.UpdatedAt},
 		{"deleted_at", c.DeletedAt},
+	}
+	if c.Settings != nil {
+		fields = append(fields, struct {
+			key string
+			val any
+		}{"settings", c.Settings})
 	}
 	for i, f := range fields {
 		if i > 0 {

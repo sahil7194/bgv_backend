@@ -151,6 +151,23 @@ func (q *Queries) ForceDeleteVerificationStatus(ctx context.Context, id int32) (
 	return result.RowsAffected(), nil
 }
 
+const getInitialVerificationStatus = `-- name: GetInitialVerificationStatus :one
+SELECT id
+FROM verification_statuses
+WHERE deleted_at IS NULL AND is_active AND type = 'pending'
+ORDER BY id
+LIMIT 1
+`
+
+// The status new checks start in: the oldest live, active status of type
+// 'pending' (seeded as "New").
+func (q *Queries) GetInitialVerificationStatus(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, getInitialVerificationStatus)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getVerificationStatusByID = `-- name: GetVerificationStatusByID :one
 SELECT id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at
 FROM verification_statuses

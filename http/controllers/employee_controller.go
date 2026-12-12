@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	db "backend_bgv/db/sqlc"
@@ -25,8 +26,7 @@ type employeeRefs struct{ companies, lots refCache }
 
 func newEmployeeRefs() employeeRefs { return employeeRefs{companies: refCache{}, lots: refCache{}} }
 
-// employee rows from every query share GetEmployeeByIDRow's layout, so they convert directly.
-func (c *EmployeeController) toResource(ctx context.Context, refs employeeRefs, e db.GetEmployeeByIDRow) (resources.EmployeeResource, error) {
+func (c *EmployeeController) toResource(ctx context.Context, refs employeeRefs, e db.Employee) (resources.EmployeeResource, error) {
 	res := resources.NewEmployeeResource(e)
 	var err error
 	if res.Company, err = refs.companies.get(ctx, e.CompanyID, companyName(c.q)); err != nil {
@@ -38,7 +38,7 @@ func (c *EmployeeController) toResource(ctx context.Context, refs employeeRefs, 
 	return res, nil
 }
 
-func (c *EmployeeController) respond(w http.ResponseWriter, r *http.Request, status int, msg string, e db.GetEmployeeByIDRow) {
+func (c *EmployeeController) respond(w http.ResponseWriter, r *http.Request, status int, msg string, e db.Employee) {
 	res, err := c.toResource(r.Context(), newEmployeeRefs(), e)
 	if err != nil {
 		serverError(w, "employee resource", err)
@@ -48,7 +48,7 @@ func (c *EmployeeController) respond(w http.ResponseWriter, r *http.Request, sta
 }
 
 // checkLotCompany rejects a lot that belongs to a different company (checked on the stored row).
-func checkLotCompany(ctx context.Context, q *db.Queries, e db.GetEmployeeByIDRow) error {
+func checkLotCompany(ctx context.Context, q *db.Queries, e db.Employee) error {
 	if !e.LotID.Valid {
 		return nil
 	}
@@ -62,14 +62,24 @@ func checkLotCompany(ctx context.Context, q *db.Queries, e db.GetEmployeeByIDRow
 	return nil
 }
 
-// Index GET /api/employees?search=&company_id=&lot_id=&is_active=&trashed=&page=&per_page=
+// Index GET /api/employees?search=&company_id=&lot_id=&is_active=&check_status=&trashed=&page=&per_page=
+// check_status is the overall verification status (see checkStatuses), e.g. in_progress.
 func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
+	var checkRankParam pgtype.Int4
+	if v := r.URL.Query().Get("check_status"); v != "" {
+		if rank, ok := checkRank(v); ok {
+			checkRankParam = pgtype.Int4{Int32: rank, Valid: true}
+		} else {
+			lq.errs["check_status"] = "check_status must be one of " + strings.Join(checkStatuses, ", ")
+		}
+	}
 	p := db.ListEmployeesParams{
 		Search:    lq.Text("search"),
 		CompanyID: lq.Int4("company_id"),
 		LotID:     lq.Int4("lot_id"),
 		IsActive:  lq.Bool("is_active"),
+		CheckRank: checkRankParam,
 		Trashed:   lq.Trashed(),
 		Limit:     lq.Limit(),
 		Offset:    lq.Offset(),
@@ -82,7 +92,7 @@ func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "list employees", err)
 		return
 	}
-	total, err := c.q.CountEmployees(r.Context(), db.CountEmployeesParams{Search: p.Search, CompanyID: p.CompanyID, LotID: p.LotID, IsActive: p.IsActive, Trashed: p.Trashed})
+	total, err := c.q.CountEmployees(r.Context(), db.CountEmployeesParams{Search: p.Search, CompanyID: p.CompanyID, LotID: p.LotID, IsActive: p.IsActive, CheckRank: p.CheckRank, Trashed: p.Trashed})
 	if err != nil {
 		serverError(w, "count employees", err)
 		return
@@ -90,7 +100,7 @@ func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 	refs := newEmployeeRefs()
 	items := make([]resources.EmployeeResource, 0, len(rows))
 	for _, row := range rows {
-		res, err := c.toResource(r.Context(), refs, db.GetEmployeeByIDRow(row))
+		res, err := c.toResource(r.Context(), refs, row)
 		if err != nil {
 			serverError(w, "list employees", err)
 			return
@@ -106,14 +116,9 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req, func() map[string]string { return req.Validate(false) }) {
 		return
 	}
-	hash, err := utils.HashPassword(*req.Password)
-	if err != nil {
-		serverError(w, "hash password", err)
-		return
-	}
-
-	var e db.GetEmployeeByIDRow
-	err = c.inTx(r.Context(), func(q *db.Queries) error {
+	var e db.Employee
+	var created map[string]int
+	err := c.inTx(r.Context(), func(q *db.Queries) error {
 		row, err := q.CreateEmployee(r.Context(), db.CreateEmployeeParams{
 			FirstName:   *req.FirstName,
 			LastName:    optText(req.LastName),
@@ -121,27 +126,39 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 			DateOfBirth: optDate(req.DOB()),
 			Email:       *req.Email,
 			Mobile:      optText(req.MobileString()),
-			Password:    hash,
 			CompanyID:   req.CompanyID.Int32(),
 			LotID:       optInt4(req.LotID),
 		})
 		if err != nil {
 			return err
 		}
-		e = db.GetEmployeeByIDRow(row)
+		e = row
 		if req.IsActive != nil && !*req.IsActive {
 			e.IsActive = false
 			if err := q.SetEmployeeActive(r.Context(), db.SetEmployeeActiveParams{ID: e.ID, IsActive: false}); err != nil {
 				return err
 			}
 		}
-		return checkLotCompany(r.Context(), q, e)
+		if err := checkLotCompany(r.Context(), q, e); err != nil {
+			return err
+		}
+		// Add the checks the lot is set up for (settings.verifications).
+		created, err = createLotChecks(r.Context(), q, e)
+		return err
 	})
 	if err != nil {
 		writeDBError(w, "create employee", err)
 		return
 	}
-	c.respond(w, r, http.StatusCreated, "employee created successfully", e)
+	res, err := c.toResource(r.Context(), newEmployeeRefs(), e)
+	if err != nil {
+		serverError(w, "employee resource", err)
+		return
+	}
+	if len(created) > 0 {
+		res.VerificationsCreated = created
+	}
+	utils.Success(w, http.StatusCreated, "employee created successfully", res)
 }
 
 // Show GET /api/employees/{id}
@@ -158,8 +175,7 @@ func (c *EmployeeController) Show(w http.ResponseWriter, r *http.Request) {
 	c.respond(w, r, http.StatusOK, "employee fetched successfully", e)
 }
 
-// Update PUT|PATCH /api/employees/{id} — omitted fields keep their current value;
-// password is only changed when provided.
+// Update PUT|PATCH /api/employees/{id} — omitted fields keep their current value.
 func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -169,16 +185,7 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req, func() map[string]string { return req.Validate(true) }) {
 		return
 	}
-	var hash string
-	if req.Password != nil && *req.Password != "" {
-		var err error
-		if hash, err = utils.HashPassword(*req.Password); err != nil {
-			serverError(w, "hash password", err)
-			return
-		}
-	}
-
-	var e db.GetEmployeeByIDRow
+	var e db.Employee
 	err := c.inTx(r.Context(), func(q *db.Queries) error {
 		row, err := q.UpdateEmployee(r.Context(), db.UpdateEmployeeParams{
 			ID:          id,
@@ -194,12 +201,7 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		e = db.GetEmployeeByIDRow(row)
-		if hash != "" {
-			if err := q.UpdateEmployeePassword(r.Context(), db.UpdateEmployeePasswordParams{ID: id, Password: hash}); err != nil {
-				return err
-			}
-		}
+		e = row
 		if req.IsActive != nil && *req.IsActive != e.IsActive {
 			e.IsActive = *req.IsActive
 			if err := q.SetEmployeeActive(r.Context(), db.SetEmployeeActiveParams{ID: id, IsActive: *req.IsActive}); err != nil {

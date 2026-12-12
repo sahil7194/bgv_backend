@@ -19,6 +19,13 @@ type AppConfig struct {
 	// Browser origins allowed to call the API (CORS_ALLOWED_ORIGINS, comma-separated).
 	// In local env any http://localhost:<port> origin is allowed as well.
 	CORSAllowedOrigins []string
+	// Key for values stored encrypted, such as PCC portal passwords (DATA_ENCRYPTION_KEY).
+	// Falls back to JWT_SECRET; set it separately so rotating JWT_SECRET doesn't lock those values.
+	DataEncryptionKey string
+	// Folder for files sent to POST /api/uploads (UPLOAD_DIR).
+	UploadDir string
+	// Largest upload in megabytes (UPLOAD_MAX_MB).
+	UploadMaxMB int
 }
 
 func LoadApp() AppConfig {
@@ -30,10 +37,19 @@ func LoadApp() AppConfig {
 		JWTTTL:             time.Duration(getEnvInt("JWT_TTL_MINUTES", 60)) * time.Minute,
 		PasswordResetTTL:   time.Duration(getEnvInt("PASSWORD_RESET_TTL_MINUTES", 60)) * time.Minute,
 		CORSAllowedOrigins: strings.Split(getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:4200"), ","),
+		DataEncryptionKey:  os.Getenv("DATA_ENCRYPTION_KEY"),
+		UploadDir:          getEnv("UPLOAD_DIR", "storage/uploads"),
+		UploadMaxMB:        getEnvInt("UPLOAD_MAX_MB", 10),
 	}
 
 	if len(cfg.JWTSecret) < 32 {
 		log.Fatal("JWT_SECRET is required and must be at least 32 characters")
+	}
+	if cfg.DataEncryptionKey == "" {
+		if cfg.Env != "local" {
+			log.Print("DATA_ENCRYPTION_KEY is not set: encrypting stored secrets with JWT_SECRET. Set it before rotating JWT_SECRET.")
+		}
+		cfg.DataEncryptionKey = cfg.JWTSecret
 	}
 
 	return cfg

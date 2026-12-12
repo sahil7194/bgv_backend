@@ -89,7 +89,7 @@ INSERT INTO pcc_verifications (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, address, state_id, district_id, landmark, pincode, police_station, pcc_application_number, payment_reference_number, official_fees, payment_mode, portal_login_id, portal_password, application_date, report_date, india_post_id_application, india_post_id_report, document_type, authority, vendor_name, sent_to_vendor_on, reference_details, marital_status, designation, mother_name, sub_division, block, tehsil, patwar_circle, email, residing_from, residing_to, payment_screenshot_file, application_screenshot_file, pcc_report_file, signature_file, photo_file, authority_document_file, birth_certificate_file, attachments
 `
 
 type CreatePccVerificationParams struct {
@@ -119,6 +119,45 @@ func (q *Queries) CreatePccVerification(ctx context.Context, arg CreatePccVerifi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Address,
+		&i.StateID,
+		&i.DistrictID,
+		&i.Landmark,
+		&i.Pincode,
+		&i.PoliceStation,
+		&i.PccApplicationNumber,
+		&i.PaymentReferenceNumber,
+		&i.OfficialFees,
+		&i.PaymentMode,
+		&i.PortalLoginID,
+		&i.PortalPassword,
+		&i.ApplicationDate,
+		&i.ReportDate,
+		&i.IndiaPostIDApplication,
+		&i.IndiaPostIDReport,
+		&i.DocumentType,
+		&i.Authority,
+		&i.VendorName,
+		&i.SentToVendorOn,
+		&i.ReferenceDetails,
+		&i.MaritalStatus,
+		&i.Designation,
+		&i.MotherName,
+		&i.SubDivision,
+		&i.Block,
+		&i.Tehsil,
+		&i.PatwarCircle,
+		&i.Email,
+		&i.ResidingFrom,
+		&i.ResidingTo,
+		&i.PaymentScreenshotFile,
+		&i.ApplicationScreenshotFile,
+		&i.PccReportFile,
+		&i.SignatureFile,
+		&i.PhotoFile,
+		&i.AuthorityDocumentFile,
+		&i.BirthCertificateFile,
+		&i.Attachments,
 	)
 	return i, err
 }
@@ -151,7 +190,7 @@ func (q *Queries) ForceDeletePccVerification(ctx context.Context, id int32) (int
 }
 
 const getPccVerificationByID = `-- name: GetPccVerificationByID :one
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, address, state_id, district_id, landmark, pincode, police_station, pcc_application_number, payment_reference_number, official_fees, payment_mode, portal_login_id, portal_password, application_date, report_date, india_post_id_application, india_post_id_report, document_type, authority, vendor_name, sent_to_vendor_on, reference_details, marital_status, designation, mother_name, sub_division, block, tehsil, patwar_circle, email, residing_from, residing_to, payment_screenshot_file, application_screenshot_file, pcc_report_file, signature_file, photo_file, authority_document_file, birth_certificate_file, attachments
 FROM pcc_verifications
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -168,6 +207,45 @@ func (q *Queries) GetPccVerificationByID(ctx context.Context, id int32) (PccVeri
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Address,
+		&i.StateID,
+		&i.DistrictID,
+		&i.Landmark,
+		&i.Pincode,
+		&i.PoliceStation,
+		&i.PccApplicationNumber,
+		&i.PaymentReferenceNumber,
+		&i.OfficialFees,
+		&i.PaymentMode,
+		&i.PortalLoginID,
+		&i.PortalPassword,
+		&i.ApplicationDate,
+		&i.ReportDate,
+		&i.IndiaPostIDApplication,
+		&i.IndiaPostIDReport,
+		&i.DocumentType,
+		&i.Authority,
+		&i.VendorName,
+		&i.SentToVendorOn,
+		&i.ReferenceDetails,
+		&i.MaritalStatus,
+		&i.Designation,
+		&i.MotherName,
+		&i.SubDivision,
+		&i.Block,
+		&i.Tehsil,
+		&i.PatwarCircle,
+		&i.Email,
+		&i.ResidingFrom,
+		&i.ResidingTo,
+		&i.PaymentScreenshotFile,
+		&i.ApplicationScreenshotFile,
+		&i.PccReportFile,
+		&i.SignatureFile,
+		&i.PhotoFile,
+		&i.AuthorityDocumentFile,
+		&i.BirthCertificateFile,
+		&i.Attachments,
 	)
 	return i, err
 }
@@ -208,7 +286,7 @@ func (q *Queries) GetPccVerificationStats(ctx context.Context) (GetPccVerificati
 }
 
 const getPccVerificationsByEmployee = `-- name: GetPccVerificationsByEmployee :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, address, state_id, district_id, landmark, pincode, police_station, pcc_application_number, payment_reference_number, official_fees, payment_mode, portal_login_id, portal_password, application_date, report_date, india_post_id_application, india_post_id_report, document_type, authority, vendor_name, sent_to_vendor_on, reference_details, marital_status, designation, mother_name, sub_division, block, tehsil, patwar_circle, email, residing_from, residing_to, payment_screenshot_file, application_screenshot_file, pcc_report_file, signature_file, photo_file, authority_document_file, birth_certificate_file, attachments
 FROM pcc_verifications
 WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC
@@ -232,6 +310,45 @@ func (q *Queries) GetPccVerificationsByEmployee(ctx context.Context, employeeID 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.Address,
+			&i.StateID,
+			&i.DistrictID,
+			&i.Landmark,
+			&i.Pincode,
+			&i.PoliceStation,
+			&i.PccApplicationNumber,
+			&i.PaymentReferenceNumber,
+			&i.OfficialFees,
+			&i.PaymentMode,
+			&i.PortalLoginID,
+			&i.PortalPassword,
+			&i.ApplicationDate,
+			&i.ReportDate,
+			&i.IndiaPostIDApplication,
+			&i.IndiaPostIDReport,
+			&i.DocumentType,
+			&i.Authority,
+			&i.VendorName,
+			&i.SentToVendorOn,
+			&i.ReferenceDetails,
+			&i.MaritalStatus,
+			&i.Designation,
+			&i.MotherName,
+			&i.SubDivision,
+			&i.Block,
+			&i.Tehsil,
+			&i.PatwarCircle,
+			&i.Email,
+			&i.ResidingFrom,
+			&i.ResidingTo,
+			&i.PaymentScreenshotFile,
+			&i.ApplicationScreenshotFile,
+			&i.PccReportFile,
+			&i.SignatureFile,
+			&i.PhotoFile,
+			&i.AuthorityDocumentFile,
+			&i.BirthCertificateFile,
+			&i.Attachments,
 		); err != nil {
 			return nil, err
 		}
@@ -244,7 +361,7 @@ func (q *Queries) GetPccVerificationsByEmployee(ctx context.Context, employeeID 
 }
 
 const listPccVerifications = `-- name: ListPccVerifications :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, address, state_id, district_id, landmark, pincode, police_station, pcc_application_number, payment_reference_number, official_fees, payment_mode, portal_login_id, portal_password, application_date, report_date, india_post_id_application, india_post_id_report, document_type, authority, vendor_name, sent_to_vendor_on, reference_details, marital_status, designation, mother_name, sub_division, block, tehsil, patwar_circle, email, residing_from, residing_to, payment_screenshot_file, application_screenshot_file, pcc_report_file, signature_file, photo_file, authority_document_file, birth_certificate_file, attachments
 FROM pcc_verifications
 WHERE CASE $1::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -294,6 +411,45 @@ func (q *Queries) ListPccVerifications(ctx context.Context, arg ListPccVerificat
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.Address,
+			&i.StateID,
+			&i.DistrictID,
+			&i.Landmark,
+			&i.Pincode,
+			&i.PoliceStation,
+			&i.PccApplicationNumber,
+			&i.PaymentReferenceNumber,
+			&i.OfficialFees,
+			&i.PaymentMode,
+			&i.PortalLoginID,
+			&i.PortalPassword,
+			&i.ApplicationDate,
+			&i.ReportDate,
+			&i.IndiaPostIDApplication,
+			&i.IndiaPostIDReport,
+			&i.DocumentType,
+			&i.Authority,
+			&i.VendorName,
+			&i.SentToVendorOn,
+			&i.ReferenceDetails,
+			&i.MaritalStatus,
+			&i.Designation,
+			&i.MotherName,
+			&i.SubDivision,
+			&i.Block,
+			&i.Tehsil,
+			&i.PatwarCircle,
+			&i.Email,
+			&i.ResidingFrom,
+			&i.ResidingTo,
+			&i.PaymentScreenshotFile,
+			&i.ApplicationScreenshotFile,
+			&i.PccReportFile,
+			&i.SignatureFile,
+			&i.PhotoFile,
+			&i.AuthorityDocumentFile,
+			&i.BirthCertificateFile,
+			&i.Attachments,
 		); err != nil {
 			return nil, err
 		}
@@ -329,7 +485,7 @@ SET employee_id = COALESCE($1, employee_id),
     initiated_at = COALESCE($4, initiated_at),
     updated_at = NOW()
 WHERE id = $5 AND deleted_at IS NULL
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, address, state_id, district_id, landmark, pincode, police_station, pcc_application_number, payment_reference_number, official_fees, payment_mode, portal_login_id, portal_password, application_date, report_date, india_post_id_application, india_post_id_report, document_type, authority, vendor_name, sent_to_vendor_on, reference_details, marital_status, designation, mother_name, sub_division, block, tehsil, patwar_circle, email, residing_from, residing_to, payment_screenshot_file, application_screenshot_file, pcc_report_file, signature_file, photo_file, authority_document_file, birth_certificate_file, attachments
 `
 
 type UpdatePccVerificationParams struct {
@@ -359,6 +515,45 @@ func (q *Queries) UpdatePccVerification(ctx context.Context, arg UpdatePccVerifi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Address,
+		&i.StateID,
+		&i.DistrictID,
+		&i.Landmark,
+		&i.Pincode,
+		&i.PoliceStation,
+		&i.PccApplicationNumber,
+		&i.PaymentReferenceNumber,
+		&i.OfficialFees,
+		&i.PaymentMode,
+		&i.PortalLoginID,
+		&i.PortalPassword,
+		&i.ApplicationDate,
+		&i.ReportDate,
+		&i.IndiaPostIDApplication,
+		&i.IndiaPostIDReport,
+		&i.DocumentType,
+		&i.Authority,
+		&i.VendorName,
+		&i.SentToVendorOn,
+		&i.ReferenceDetails,
+		&i.MaritalStatus,
+		&i.Designation,
+		&i.MotherName,
+		&i.SubDivision,
+		&i.Block,
+		&i.Tehsil,
+		&i.PatwarCircle,
+		&i.Email,
+		&i.ResidingFrom,
+		&i.ResidingTo,
+		&i.PaymentScreenshotFile,
+		&i.ApplicationScreenshotFile,
+		&i.PccReportFile,
+		&i.SignatureFile,
+		&i.PhotoFile,
+		&i.AuthorityDocumentFile,
+		&i.BirthCertificateFile,
+		&i.Attachments,
 	)
 	return i, err
 }

@@ -448,10 +448,12 @@ Filters: `search`, `company_id`, `is_active`.
 curl -s "$BASE/api/lots?company_id=1" -H "Authorization: Bearer $TOKEN"
 ```
 
+`settings` is an optional JSON object stored as-is (JSONB). Any keys are allowed; under `settings.verifications` each entry may have `count` (whole number, 0 or more) and `price` (number, 0 or more), and the check names are up to you. Sending `settings` replaces the whole object; leaving it out keeps the current one. A new lot without `settings` gets `{}`.
+
 ```bash
 curl -s -X POST $BASE/api/lots \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"name":"lots","is_active":true,"company_id":1}'
+  -d '{"name":"lots","is_active":true,"company_id":1,"settings":{"verifications":{"education_verification":{"count":2,"price":20},"identity_verification":{"count":1,"price":590}}}}'
 ```
 
 ```bash
@@ -507,7 +509,7 @@ curl -s "$BASE/api/employees?company_id=1&lot_id=1&is_active=true" -H "Authoriza
 ```bash
 curl -s -X POST $BASE/api/employees \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"first_name":"test","last_name":"test","gender":"male","date_of_birth":"30-08-1999","email":"employee@user.com","mobile":1234567890,"password":"test@1234","is_active":true,"company_id":1,"lot_id":1}'
+  -d '{"first_name":"test","last_name":"test","gender":"male","date_of_birth":"30-08-1999","email":"employee@user.com","mobile":1234567890,"is_active":true,"company_id":1,"lot_id":1}'
 ```
 
 ```bash
@@ -524,11 +526,13 @@ curl -s -X PUT $BASE/api/employees/1 \
 curl -s -X DELETE $BASE/api/employees/1 -H "Authorization: Bearer $TOKEN"
 ```
 
-The lot must belong to the employee's company. `password` is optional on update.
+When the employee is created in a lot, the verification records listed in the lot's `settings.verifications` are created with them: `count` records of each check type, in the active status of type `pending` (seeded as "New"), not yet initiated. Names like `education_verification`, `education_verifications` or `education` all mean education; names that aren't one of the eight check types are skipped. The response then includes `verifications_created`, e.g. `{"education": 2, "identity": 1}`. If the lot asks for checks and no active `pending` status exists, the request fails with 422 on `lot_id` and nothing is saved. This happens only on create, not when an employee's lot changes later.
+
+The lot must belong to the employee's company. Employees never sign in and have no password; a `password` sent in the body is ignored.
 
 ## Verifications
 
-Six resources share the same body, filters and responses:
+Eight resources share the same body, filters and responses:
 
 | Verification | Path |
 |---|---|
@@ -538,10 +542,12 @@ Six resources share the same body, filters and responses:
 | PCC | `/api/pcc-verifications` |
 | Employment | `/api/employment-verifications` |
 | Reference | `/api/reference-verifications` |
+| ICR | `/api/icr-verifications` |
+| Document | `/api/document-verifications` |
 
 Filters: `employee_id`, `verification_status_id`, `is_initiated`. `initiated_at` uses `YYYY-MM-DDTHH:MM:SS`. `clinet_review` (the contract's spelling) is also accepted.
 
-The examples use identity; replace `identity` with `education`, `address`, `pcc`, `employment` or `reference` for the others.
+The examples use identity; replace `identity` with `education`, `address`, `pcc`, `employment`, `reference`, `icr` or `document` for the others.
 
 ```bash
 curl -s "$BASE/api/identity-verifications?employee_id=1&verification_status_id=1&is_initiated=true" \
@@ -566,4 +572,54 @@ curl -s -X PUT $BASE/api/identity-verifications/1 \
 
 ```bash
 curl -s -X DELETE $BASE/api/identity-verifications/1 -H "Authorization: Bearer $TOKEN"
+```
+
+## Dashboard
+
+Counts use the check ranks from the `verification_check_ranks` view: `cleared` is rank 1, `initiated` rank 3, `in_progress` ranks 4 and 5 (in progress, on hold), `insufficient` rank 6, `discrepancies` rank 7. `by_type` always lists all eight check types. Optional filters: `company_id`, `lot_id`.
+
+```bash
+curl -s "$BASE/api/dashboard/summary?company_id=1" -H "Authorization: Bearer $TOKEN"
+```
+
+Recent verification records across all eight types, newest first by `initiated_at` (falling back to `created_at`). `limit` defaults to 6, at most 50. Optional filters: `company_id`, `lot_id`.
+
+```bash
+curl -s "$BASE/api/verifications/recent?limit=6" -H "Authorization: Bearer $TOKEN"
+```
+
+One employee's cleared (rank 1) and total records per check type, with all eight types present.
+
+```bash
+curl -s $BASE/api/employees/1/verification-progress -H "Authorization: Bearer $TOKEN"
+```
+
+## Search
+
+Matches employees (name, email, mobile), companies (name, official name) and lots (name). `q` is required, 2 to 100 characters; `limit` (per group) defaults to 5, at most 20.
+
+```bash
+curl -s "$BASE/api/search?q=asha&limit=5" -H "Authorization: Bearer $TOKEN"
+```
+
+## Stats
+
+Counts a page shows, one call each. `overall` uses the same keys as `GET /api/verification-summary` (`not_started`, `cleared`, `closed`, `initiated`, `in_progress`, `on_hold`, `insufficient`, `discrepancy`): each live employee is counted once, at their worst check status from the `verification_check_ranks` view, `not_started` when they have no records, so the values add up to `employees`.
+
+A company's lot, contact and employee counts (live rows, active and inactive) and its employees' overall status. 404 when the company doesn't exist.
+
+```bash
+curl -s $BASE/api/companies/1/stats -H "Authorization: Bearer $TOKEN"
+```
+
+The same page of lots as `GET /api/lots` (filters `company_id`, `search`, `is_active`, `page`, `per_page`; same order), each with `employees` and `overall` instead of the lot's other fields.
+
+```bash
+curl -s "$BASE/api/lots/stats?company_id=1&page=1&per_page=10" -H "Authorization: Bearer $TOKEN"
+```
+
+Records of one check type (`identity`, `education`, `address`, `icr`, `pcc`, `employment`, `reference`, `document`; anything else is 404) per active verification status, ordered by title, with 0 for unused ones. `total` counts every live record for the filters, whatever its status. Optional filters: `employee_id`, `company_id`, `lot_id`. Records of deleted employees are left out.
+
+```bash
+curl -s "$BASE/api/verifications/education/status-counts?employee_id=1" -H "Authorization: Bearer $TOKEN"
 ```

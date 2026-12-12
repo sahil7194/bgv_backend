@@ -89,7 +89,7 @@ INSERT INTO reference_verifications (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, reference_type, comments, reference_name, reference_company_name, association_with_reference, reference_number, reference_email, known_since, source, work_performance, professionalism, teamwork, potential_red_flags, potential_red_flag_remarks, integrity_issues, integrity_issue_remarks, specific_achievements, reason_for_leaving, verification_date, insufficiency_raised_on, insufficiency_cleared_on, proof_file, attachments
 `
 
 type CreateReferenceVerificationParams struct {
@@ -119,6 +119,30 @@ func (q *Queries) CreateReferenceVerification(ctx context.Context, arg CreateRef
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.ReferenceType,
+		&i.Comments,
+		&i.ReferenceName,
+		&i.ReferenceCompanyName,
+		&i.AssociationWithReference,
+		&i.ReferenceNumber,
+		&i.ReferenceEmail,
+		&i.KnownSince,
+		&i.Source,
+		&i.WorkPerformance,
+		&i.Professionalism,
+		&i.Teamwork,
+		&i.PotentialRedFlags,
+		&i.PotentialRedFlagRemarks,
+		&i.IntegrityIssues,
+		&i.IntegrityIssueRemarks,
+		&i.SpecificAchievements,
+		&i.ReasonForLeaving,
+		&i.VerificationDate,
+		&i.InsufficiencyRaisedOn,
+		&i.InsufficiencyClearedOn,
+		&i.ProofFile,
+		&i.Attachments,
 	)
 	return i, err
 }
@@ -151,7 +175,7 @@ func (q *Queries) ForceDeleteReferenceVerification(ctx context.Context, id int32
 }
 
 const getReferenceVerificationByID = `-- name: GetReferenceVerificationByID :one
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, reference_type, comments, reference_name, reference_company_name, association_with_reference, reference_number, reference_email, known_since, source, work_performance, professionalism, teamwork, potential_red_flags, potential_red_flag_remarks, integrity_issues, integrity_issue_remarks, specific_achievements, reason_for_leaving, verification_date, insufficiency_raised_on, insufficiency_cleared_on, proof_file, attachments
 FROM reference_verifications
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -168,6 +192,30 @@ func (q *Queries) GetReferenceVerificationByID(ctx context.Context, id int32) (R
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.ReferenceType,
+		&i.Comments,
+		&i.ReferenceName,
+		&i.ReferenceCompanyName,
+		&i.AssociationWithReference,
+		&i.ReferenceNumber,
+		&i.ReferenceEmail,
+		&i.KnownSince,
+		&i.Source,
+		&i.WorkPerformance,
+		&i.Professionalism,
+		&i.Teamwork,
+		&i.PotentialRedFlags,
+		&i.PotentialRedFlagRemarks,
+		&i.IntegrityIssues,
+		&i.IntegrityIssueRemarks,
+		&i.SpecificAchievements,
+		&i.ReasonForLeaving,
+		&i.VerificationDate,
+		&i.InsufficiencyRaisedOn,
+		&i.InsufficiencyClearedOn,
+		&i.ProofFile,
+		&i.Attachments,
 	)
 	return i, err
 }
@@ -208,7 +256,7 @@ func (q *Queries) GetReferenceVerificationStats(ctx context.Context) (GetReferen
 }
 
 const getReferenceVerificationsByEmployee = `-- name: GetReferenceVerificationsByEmployee :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, reference_type, comments, reference_name, reference_company_name, association_with_reference, reference_number, reference_email, known_since, source, work_performance, professionalism, teamwork, potential_red_flags, potential_red_flag_remarks, integrity_issues, integrity_issue_remarks, specific_achievements, reason_for_leaving, verification_date, insufficiency_raised_on, insufficiency_cleared_on, proof_file, attachments
 FROM reference_verifications
 WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC
@@ -232,6 +280,30 @@ func (q *Queries) GetReferenceVerificationsByEmployee(ctx context.Context, emplo
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.QaRequired,
+			&i.ReferenceType,
+			&i.Comments,
+			&i.ReferenceName,
+			&i.ReferenceCompanyName,
+			&i.AssociationWithReference,
+			&i.ReferenceNumber,
+			&i.ReferenceEmail,
+			&i.KnownSince,
+			&i.Source,
+			&i.WorkPerformance,
+			&i.Professionalism,
+			&i.Teamwork,
+			&i.PotentialRedFlags,
+			&i.PotentialRedFlagRemarks,
+			&i.IntegrityIssues,
+			&i.IntegrityIssueRemarks,
+			&i.SpecificAchievements,
+			&i.ReasonForLeaving,
+			&i.VerificationDate,
+			&i.InsufficiencyRaisedOn,
+			&i.InsufficiencyClearedOn,
+			&i.ProofFile,
+			&i.Attachments,
 		); err != nil {
 			return nil, err
 		}
@@ -244,7 +316,7 @@ func (q *Queries) GetReferenceVerificationsByEmployee(ctx context.Context, emplo
 }
 
 const listReferenceVerifications = `-- name: ListReferenceVerifications :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, reference_type, comments, reference_name, reference_company_name, association_with_reference, reference_number, reference_email, known_since, source, work_performance, professionalism, teamwork, potential_red_flags, potential_red_flag_remarks, integrity_issues, integrity_issue_remarks, specific_achievements, reason_for_leaving, verification_date, insufficiency_raised_on, insufficiency_cleared_on, proof_file, attachments
 FROM reference_verifications
 WHERE CASE $1::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -294,6 +366,30 @@ func (q *Queries) ListReferenceVerifications(ctx context.Context, arg ListRefere
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.QaRequired,
+			&i.ReferenceType,
+			&i.Comments,
+			&i.ReferenceName,
+			&i.ReferenceCompanyName,
+			&i.AssociationWithReference,
+			&i.ReferenceNumber,
+			&i.ReferenceEmail,
+			&i.KnownSince,
+			&i.Source,
+			&i.WorkPerformance,
+			&i.Professionalism,
+			&i.Teamwork,
+			&i.PotentialRedFlags,
+			&i.PotentialRedFlagRemarks,
+			&i.IntegrityIssues,
+			&i.IntegrityIssueRemarks,
+			&i.SpecificAchievements,
+			&i.ReasonForLeaving,
+			&i.VerificationDate,
+			&i.InsufficiencyRaisedOn,
+			&i.InsufficiencyClearedOn,
+			&i.ProofFile,
+			&i.Attachments,
 		); err != nil {
 			return nil, err
 		}
@@ -329,7 +425,7 @@ SET employee_id = COALESCE($1, employee_id),
     initiated_at = COALESCE($4, initiated_at),
     updated_at = NOW()
 WHERE id = $5 AND deleted_at IS NULL
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, qa_required, reference_type, comments, reference_name, reference_company_name, association_with_reference, reference_number, reference_email, known_since, source, work_performance, professionalism, teamwork, potential_red_flags, potential_red_flag_remarks, integrity_issues, integrity_issue_remarks, specific_achievements, reason_for_leaving, verification_date, insufficiency_raised_on, insufficiency_cleared_on, proof_file, attachments
 `
 
 type UpdateReferenceVerificationParams struct {
@@ -359,6 +455,30 @@ func (q *Queries) UpdateReferenceVerification(ctx context.Context, arg UpdateRef
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.QaRequired,
+		&i.ReferenceType,
+		&i.Comments,
+		&i.ReferenceName,
+		&i.ReferenceCompanyName,
+		&i.AssociationWithReference,
+		&i.ReferenceNumber,
+		&i.ReferenceEmail,
+		&i.KnownSince,
+		&i.Source,
+		&i.WorkPerformance,
+		&i.Professionalism,
+		&i.Teamwork,
+		&i.PotentialRedFlags,
+		&i.PotentialRedFlagRemarks,
+		&i.IntegrityIssues,
+		&i.IntegrityIssueRemarks,
+		&i.SpecificAchievements,
+		&i.ReasonForLeaving,
+		&i.VerificationDate,
+		&i.InsufficiencyRaisedOn,
+		&i.InsufficiencyClearedOn,
+		&i.ProofFile,
+		&i.Attachments,
 	)
 	return i, err
 }

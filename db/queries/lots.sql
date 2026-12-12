@@ -56,6 +56,14 @@ SET name = COALESCE(sqlc.narg('name'), name),
 WHERE id = sqlc.arg('id') AND deleted_at IS NULL
 RETURNING *;
 
+-- name: SetLotSettings :one
+-- Replaces the whole settings object.
+UPDATE lots
+SET settings = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+RETURNING *;
+
 -- name: SetLotActive :exec
 -- Soft delete (false) / restore (true).
 UPDATE lots

@@ -441,7 +441,7 @@
 ]
 
 
-//create and update employees 
+//create and update employees (no password: employees don't sign in)
 {
 "first_name" :"test",
     "last_name" :"test",
@@ -449,13 +449,13 @@
     "date_of_birth" : "30-08-1999",
     "email": "test@user.com",
     "mobile" : 1234567890,
-    "password": "test@123",
     "is_active": true,
     "company_id: 1
     "lot_id": 1
 }
 
 //list of employees 
+// filters: search, company_id, lot_id, is_active, check_status (overall check status, see verification summary)
 [
 {
 "id":1,
@@ -465,7 +465,6 @@
     "date_of_birth" : "30-08-1999",
     "email": "test@user.com",
     "mobile" : 1234567890,
-    "password": "test@123",
     "is_active": true,
     "company_id: {
      "id" : 1,
@@ -506,3 +505,263 @@ list
     "initiated_at:  "2026-11-02T09:17:24"
 }
 ]
+
+
+// Type-specific verification fields
+Every *-verifications create/update body also takes that type's own columns, by
+column name. Send only what changes on update: a missing key keeps its value,
+null clears it (true/false fields become false, lists become []).
+Show and list return them too. A relation (`state_id`, `district_id`,
+`country_id`, `company_id`) also comes back as `state` etc. with {"id", "name"}.
+pcc portal_password is stored encrypted, returned by show only, never by list.
+
+example (address-verifications):
+{
+   "verification_status_id": 1,
+   "employee_id": 1,
+   "qa_required": true,
+   "current_address": "1 Test Road",
+   "state_id": 1,
+   "district_id": 2,
+   "vendor_price": 1250.50,
+   "sent_on": "2026-12-01T00:00:00",
+   "proof_file": "uploads/30c7fdbe79b52db493ee282f-proof.pdf",
+   "attachments": ["uploads/6b1f0c2d9e8a7b6c5d4e3f21-photo.jpg"]
+}
+
+columns:
+address-verifications:
+  qa_required: true/false
+  qa_status: text
+  qa_comments: text
+  internal_notes: text
+  area_type: text
+  case_type: text
+  current_address: text
+  reference_name: text
+  reference_number: text
+  reference_relation: text
+  post_office: text
+  india_post_id: text
+  nearest_police_station: text
+  state_id: id
+  district_id: id
+  pincode: text
+  landmark: text
+  duration_of_stay: text
+  language: text
+  verification_mode: text
+  vendor_name: text
+  vendor_price: amount
+  sent_on: date-time YYYY-MM-DDTHH:MM:SS
+  verification_date: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_raised_on: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_cleared_on: date-time YYYY-MM-DDTHH:MM:SS
+  proof_file: upload path
+  attachments: list of upload paths
+
+document-verifications:
+  qa_required: true/false
+  document_type: text
+  doc_number: text
+  name: text
+  issue_date: date DD-MM-YYYY
+  expiry_date: date DD-MM-YYYY
+  issuing_authority: text
+  internal_notes: text
+  completed_at: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_raised_on: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_cleared_on: date-time YYYY-MM-DDTHH:MM:SS
+  front_file: upload path
+  back_file: upload path
+  proof_file: upload path
+  attachments: list of upload paths
+
+education-verifications:
+  qa_required: true/false
+  internal_notes: text
+  college_name: text
+  institute: text
+  sub_institute: text
+  course_name: text
+  course_level: text
+  course_status: text
+  education_discipline: text
+  enrollment_number: text
+  cgpa: text
+  passing_year: year
+  methodology: text
+  country_id: id
+  payment_reference_number: text
+  india_post_id: text
+  vendor_name: text
+  sent_on: date-time YYYY-MM-DDTHH:MM:SS
+  completed_at: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_raised_on: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_cleared_on: date-time YYYY-MM-DDTHH:MM:SS
+  payment_reference_proof_file: upload path
+  proof_file: upload path
+  degree_file: upload path
+  marksheet_file: upload path
+  documents: list of upload paths
+
+employment-verifications:
+  internal_notes: text
+  employment_type: text
+  methodology: text
+  country_id: id
+  company_id: id
+  company_name: text
+  employee_code: text
+  joining_date: date DD-MM-YYYY
+  last_date: date DD-MM-YYYY
+  designation: text
+  department: text
+  salary: text
+  supervisor_title: text
+  supervisor_name: text
+  supervisor_number: text
+  supervisor_email: text
+  hr_name: text
+  hr_number: text
+  hr_email: text
+  payment_reference_number: text
+  verification_date: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_raised_on: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_cleared_on: date-time YYYY-MM-DDTHH:MM:SS
+  consent_form_file: upload path
+  payment_reference_proof_file: upload path
+  screenshots: list of upload paths
+  proof_file: upload path
+  appointment_letter_file: upload path
+  payslips: list of upload paths
+  resignation_letter_file: upload path
+  acceptance_letter_file: upload path
+
+icr-verifications:
+  remarks: text
+  qa_required: true/false
+  icr_type: text
+  address: text
+  state_id: id
+  district_id: id
+  landmark: text
+  pincode: text
+  internal_notes: text
+  completed_at: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_raised_on: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_cleared_on: date-time YYYY-MM-DDTHH:MM:SS
+  front_file: upload path
+  back_file: upload path
+  proof_screenshots: list of upload paths
+
+identity-verifications:
+  qa_required: true/false
+  document_type: text
+  doc_number: text
+  name: text
+  father_name: text
+  dob: date DD-MM-YYYY
+  address: text
+  state_id: id
+  district_id: id
+  pincode: text
+  internal_notes: text
+  completed_at: date-time YYYY-MM-DDTHH:MM:SS
+  front_file: upload path
+  back_file: upload path
+  proof_file: upload path
+
+pcc-verifications:
+  address: text
+  state_id: id
+  district_id: id
+  landmark: text
+  pincode: text
+  police_station: text
+  pcc_application_number: text
+  payment_reference_number: text
+  official_fees: amount
+  payment_mode: text
+  portal_login_id: text
+  portal_password: text, encrypted
+  application_date: date DD-MM-YYYY
+  report_date: date DD-MM-YYYY
+  india_post_id_application: text
+  india_post_id_report: text
+  document_type: text
+  authority: text
+  vendor_name: text
+  sent_to_vendor_on: date-time YYYY-MM-DDTHH:MM:SS
+  reference_details: text
+  marital_status: text
+  designation: text
+  mother_name: text
+  sub_division: text
+  block: text
+  tehsil: text
+  patwar_circle: text
+  email: text
+  residing_from: date DD-MM-YYYY
+  residing_to: date DD-MM-YYYY
+  payment_screenshot_file: upload path
+  application_screenshot_file: upload path
+  pcc_report_file: upload path
+  signature_file: upload path
+  photo_file: upload path
+  authority_document_file: upload path
+  birth_certificate_file: upload path
+  attachments: list of upload paths
+
+reference-verifications:
+  qa_required: true/false
+  reference_type: text
+  comments: text
+  reference_name: text
+  reference_company_name: text
+  association_with_reference: text
+  reference_number: text
+  reference_email: text
+  known_since: text
+  source: text
+  work_performance: text
+  professionalism: text
+  teamwork: text
+  potential_red_flags: text
+  potential_red_flag_remarks: text
+  integrity_issues: text
+  integrity_issue_remarks: text
+  specific_achievements: text
+  reason_for_leaving: text
+  verification_date: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_raised_on: date-time YYYY-MM-DDTHH:MM:SS
+  insufficiency_cleared_on: date-time YYYY-MM-DDTHH:MM:SS
+  proof_file: upload path
+  attachments: list of upload paths
+
+// Uploads (signed in)
+POST /api/uploads   multipart/form-data, one field "file": JPG, PNG, WebP, GIF or PDF, at most UPLOAD_MAX_MB (10)
+response
+{
+   "path": "uploads/30c7fdbe79b52db493ee282f-proof.pdf",
+   "name": "proof.pdf",
+   "size": 18234,
+   "content_type": "application/pdf"
+}
+GET /api/uploads/{name}   the file itself (path without "uploads/" is the name)
+
+// Verification summary (signed in)
+GET /api/verification-summary?company_id=&lot_id=&employee_ids=1,2,3
+Statuses, best to worst: cleared, closed, initiated, in_progress, on_hold, insufficient,
+discrepancy; not_started = no record yet. A check's status is the worst of its records,
+an employee's overall status the worst of their checks. Mapped from the
+verification status's type (pending, in_progress, on_hold, insufficient, closed).
+response
+{
+   "employees": 48,
+   "overall": {"not_started": 2, "cleared": 33, "closed": 0, "initiated": 6, "in_progress": 3,
+               "on_hold": 0, "insufficient": 2, "discrepancy": 2},
+   "items": [   // only for employee_ids (at most 100)
+     {"employee_id": 1, "overall": "in_progress", "checks": {"identity": "cleared", "address": "in_progress"}}
+   ]
+}

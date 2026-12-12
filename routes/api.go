@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"log"
 	"net/http"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -39,6 +40,15 @@ func resource(mux *http.ServeMux, auth func(http.Handler) http.Handler, prefix s
 func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	q := db.New(pool)
 	jwt := utils.NewJWTManager(cfg.JWTSecret, cfg.Name, cfg.JWTTTL)
+	dataKey := cfg.DataEncryptionKey
+	if dataKey == "" {
+		dataKey = cfg.JWTSecret
+	}
+	cipher, err := utils.NewCipher(dataKey)
+	if err != nil {
+		log.Fatalf("data encryption key: %v", err)
+	}
+	controllers.SetDataCipher(cipher)
 	auth := middleware.Authenticate(jwt)
 
 	authController := controllers.NewAuthController(cfg, pool, q, jwt)
@@ -84,6 +94,28 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	resource(mux, auth, "/api/pcc-verifications", controllers.NewPccVerificationController(pool, q))
 	resource(mux, auth, "/api/employment-verifications", controllers.NewEmploymentVerificationController(pool, q))
 	resource(mux, auth, "/api/reference-verifications", controllers.NewReferenceVerificationController(pool, q))
+	resource(mux, auth, "/api/icr-verifications", controllers.NewIcrVerificationController(pool, q))
+	resource(mux, auth, "/api/document-verifications", controllers.NewDocumentVerificationController(pool, q))
+
+	mux.Handle("GET /api/verification-summary", auth(http.HandlerFunc(controllers.NewVerificationSummaryController(pool, q).Index)))
+
+	// Dashboard and header search
+	dashboard := controllers.NewDashboardController(pool, q)
+	mux.Handle("GET /api/dashboard/summary", auth(http.HandlerFunc(dashboard.Summary)))
+	mux.Handle("GET /api/verifications/recent", auth(http.HandlerFunc(dashboard.Recent)))
+	mux.Handle("GET /api/employees/{id}/verification-progress", auth(http.HandlerFunc(dashboard.EmployeeProgress)))
+	mux.Handle("GET /api/search", auth(http.HandlerFunc(dashboard.Search)))
+
+	// Stats: counts a page shows, in one call each.
+	stats := controllers.NewStatsController(pool, q)
+	mux.Handle("GET /api/companies/{id}/stats", auth(http.HandlerFunc(stats.Company)))
+	mux.Handle("GET /api/lots/stats", auth(http.HandlerFunc(stats.Lots)))
+	mux.Handle("GET /api/verifications/{type}/status-counts", auth(http.HandlerFunc(stats.VerificationStatuses)))
+
+	// Verification files: the returned path goes in a verification's *_file columns.
+	uploads := controllers.NewUploadController(cfg.UploadDir, cfg.UploadMaxMB)
+	mux.Handle("POST /api/uploads", auth(http.HandlerFunc(uploads.Store)))
+	mux.Handle("GET /api/uploads/{name}", auth(http.HandlerFunc(uploads.Show)))
 
 	return middleware.CORS(cfg.CORSAllowedOrigins, cfg.IsLocal())(mux)
 }

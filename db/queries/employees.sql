@@ -10,11 +10,10 @@ INSERT INTO employees (
     date_of_birth,
     email,
     mobile,
-    password,
     company_id,
     lot_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9
+    $1, $2, $3, $4, $5, $6, $7, $8
 )
 RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at;
 
@@ -41,6 +40,9 @@ WHERE CASE sqlc.narg('trashed')::text
   AND (sqlc.narg('company_id')::int IS NULL OR company_id = sqlc.narg('company_id'))
   AND (sqlc.narg('lot_id')::int IS NULL OR lot_id = sqlc.narg('lot_id'))
   AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'))
+  -- Overall check status: worst rank in verification_check_ranks, 0 = no checks yet.
+  AND (sqlc.narg('check_rank')::int IS NULL
+       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = sqlc.narg('check_rank'))
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
@@ -60,7 +62,10 @@ WHERE CASE sqlc.narg('trashed')::text
        OR mobile ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('company_id')::int IS NULL OR company_id = sqlc.narg('company_id'))
   AND (sqlc.narg('lot_id')::int IS NULL OR lot_id = sqlc.narg('lot_id'))
-  AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'));
+  AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'))
+  -- Overall check status: worst rank in verification_check_ranks, 0 = no checks yet.
+  AND (sqlc.narg('check_rank')::int IS NULL
+       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = sqlc.narg('check_rank'));
 
 -- name: UpdateEmployee :one
 -- Partial update: NULL params keep the existing value.
@@ -124,17 +129,6 @@ SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
 FROM employees
 WHERE email = $1 AND deleted_at IS NULL;
 
--- name: GetEmployeeByEmailForAuth :one
-SELECT id, email, password, is_active
-FROM employees
-WHERE email = $1 AND deleted_at IS NULL;
-
--- name: UpdateEmployeePassword :exec
-UPDATE employees
-SET password = $2,
-    updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL;
-
 -- name: GetEmployeeByIDWithTrashed :one
 -- Includes soft-deleted rows: for nested relations and trash actions.
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
@@ -152,3 +146,19 @@ WHERE id = $1 AND deleted_at IS NOT NULL;
 -- Permanent delete, only for a row that is already soft-deleted.
 DELETE FROM employees
 WHERE id = $1 AND deleted_at IS NOT NULL;
+
+-- name: EmployeeCheckRanks :many
+-- Worst rank per employee and check type, for the employees in scope (verification summary).
+SELECT r.employee_id, r.kind, MAX(r.rank)::int AS rank
+FROM verification_check_ranks r
+JOIN employees e ON e.id = r.employee_id AND e.deleted_at IS NULL
+WHERE (sqlc.narg('company_id')::int IS NULL OR e.company_id = sqlc.narg('company_id'))
+  AND (sqlc.narg('lot_id')::int IS NULL OR e.lot_id = sqlc.narg('lot_id'))
+GROUP BY r.employee_id, r.kind;
+
+-- name: CountEmployeesInScope :one
+SELECT COUNT(*)
+FROM employees
+WHERE deleted_at IS NULL
+  AND (sqlc.narg('company_id')::int IS NULL OR company_id = sqlc.narg('company_id'))
+  AND (sqlc.narg('lot_id')::int IS NULL OR lot_id = sqlc.narg('lot_id'));

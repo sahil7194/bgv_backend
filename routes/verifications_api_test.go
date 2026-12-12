@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-var verificationKinds = []string{"identity", "education", "address", "pcc", "employment", "reference"}
+var verificationKinds = []string{"identity", "education", "address", "pcc", "employment", "reference", "icr", "document"}
 
 func TestVerificationsAPI(t *testing.T) {
 	for _, kind := range verificationKinds {
