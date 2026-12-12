@@ -9,9 +9,13 @@ import (
 // before decoding, e.g. "team_id".
 type ChildRequest struct {
 	ParentKey string `json:"-"`
-	Name      *string
-	ParentID  *ID
-	IsActive  *bool
+	// WithSettings reads a "settings" JSON object (lots only); otherwise it is ignored.
+	WithSettings bool `json:"-"`
+	Name         *string
+	ParentID     *ID
+	IsActive     *bool
+	// Settings is the raw "settings" value when sent and not null.
+	Settings json.RawMessage
 }
 
 func NewChildRequest(parentKey string) *ChildRequest {
@@ -38,6 +42,9 @@ func (r *ChildRequest) UnmarshalJSON(b []byte) error {
 		}
 		r.ParentID = &id
 	}
+	if v, ok := raw["settings"]; ok && r.WithSettings && string(v) != "null" {
+		r.Settings = v
+	}
 	return nil
 }
 
@@ -46,5 +53,8 @@ func (r *ChildRequest) Validate(partial bool, maxLen int) Errors {
 	errs := Errors{}
 	str(errs, "name", r.Name, !partial, maxLen)
 	id(errs, r.ParentKey, r.ParentID, !partial)
+	if r.Settings != nil {
+		validateSettings(errs, r.Settings)
+	}
 	return errs
 }

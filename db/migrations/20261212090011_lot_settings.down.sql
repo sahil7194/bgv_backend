@@ -1,0 +1,2 @@
+ALTER TABLE lots DROP CONSTRAINT IF EXISTS lots_settings_is_object;
+ALTER TABLE lots DROP COLUMN IF EXISTS settings;

@@ -11,7 +11,7 @@ import (
 
 func NewLotController(pool *pgxpool.Pool, q *db.Queries) *ChildController {
 	toRow := func(l db.Lot) childRow {
-		return childRow{ID: l.ID, Name: l.Name, ParentID: l.CompanyID, IsActive: l.IsActive, CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt, DeletedAt: l.DeletedAt}
+		return childRow{ID: l.ID, Name: l.Name, ParentID: l.CompanyID, IsActive: l.IsActive, CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt, DeletedAt: l.DeletedAt, Settings: l.Settings}
 	}
 	return newChildController(pool, q, "lot", "lots", "company", 150, childStore{
 		create: func(ctx context.Context, q *db.Queries, name string, parentID int32) (childRow, error) {
@@ -42,6 +42,10 @@ func NewLotController(pool *pgxpool.Pool, q *db.Queries) *ChildController {
 		restore:     (*db.Queries).RestoreLot,
 		forceDelete: (*db.Queries).ForceDeleteLot,
 		parentName:  companyName,
+		setSettings: func(ctx context.Context, q *db.Queries, id int32, settings []byte) (childRow, error) {
+			l, err := q.SetLotSettings(ctx, db.SetLotSettingsParams{ID: id, Settings: settings})
+			return toRow(l), err
+		},
 	})
 }
 

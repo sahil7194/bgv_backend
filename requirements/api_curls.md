@@ -448,10 +448,12 @@ Filters: `search`, `company_id`, `is_active`.
 curl -s "$BASE/api/lots?company_id=1" -H "Authorization: Bearer $TOKEN"
 ```
 
+`settings` is an optional JSON object stored as-is (JSONB). Any keys are allowed; under `settings.verifications` each entry may have `count` (whole number, 0 or more) and `price` (number, 0 or more), and the check names are up to you. Sending `settings` replaces the whole object; leaving it out keeps the current one. A new lot without `settings` gets `{}`.
+
 ```bash
 curl -s -X POST $BASE/api/lots \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"name":"lots","is_active":true,"company_id":1}'
+  -d '{"name":"lots","is_active":true,"company_id":1,"settings":{"verifications":{"education_verification":{"count":2,"price":20},"identity_verification":{"count":1,"price":590}}}}'
 ```
 
 ```bash

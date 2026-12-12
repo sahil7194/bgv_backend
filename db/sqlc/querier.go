@@ -516,6 +516,8 @@ type Querier interface {
 	SetLevelActive(ctx context.Context, arg SetLevelActiveParams) error
 	// Soft delete (false) / restore (true).
 	SetLotActive(ctx context.Context, arg SetLotActiveParams) error
+	// Replaces the whole settings object.
+	SetLotSettings(ctx context.Context, arg SetLotSettingsParams) (Lot, error)
 	// Soft delete (false) / restore (true).
 	SetStateActive(ctx context.Context, arg SetStateActiveParams) error
 	// Soft delete (false) / restore (true).

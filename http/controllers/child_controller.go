@@ -22,6 +22,7 @@ type childRow struct {
 	CreatedAt pgtype.Timestamp
 	UpdatedAt pgtype.Timestamp
 	DeletedAt pgtype.Timestamp
+	Settings  []byte // lots only; nil for tables without settings
 }
 
 type childFilter struct {
@@ -45,6 +46,9 @@ type childStore struct {
 	restore     rowsFunc
 	forceDelete rowsFunc
 	parentName  func(q *db.Queries) func(context.Context, int32) (string, error)
+	// setSettings replaces the row's settings JSON. Only lots set it; when nil,
+	// a "settings" field in the body is ignored.
+	setSettings func(ctx context.Context, q *db.Queries, id int32, settings []byte) (childRow, error)
 }
 
 // ChildController serves CRUD for levels, states, districts, talukas and lots.
@@ -63,6 +67,12 @@ func newChildController(pool *pgxpool.Pool, q *db.Queries, singular, plural, par
 
 func (c *ChildController) parentKey() string { return c.parent + "_id" }
 
+func (c *ChildController) newRequest() *requests.ChildRequest {
+	req := requests.NewChildRequest(c.parentKey())
+	req.WithSettings = c.store.setSettings != nil
+	return req
+}
+
 func (c *ChildController) toResource(ctx context.Context, cache refCache, row childRow) (resources.ChildResource, error) {
 	parent, err := cache.get(ctx, row.ParentID, c.store.parentName(c.q))
 	if err != nil {
@@ -77,6 +87,7 @@ func (c *ChildController) toResource(ctx context.Context, cache refCache, row ch
 		CreatedAt: resources.Timestamp(row.CreatedAt),
 		UpdatedAt: resources.Timestamp(row.UpdatedAt),
 		DeletedAt: resources.NullableTimestamp(row.DeletedAt),
+		Settings:  row.Settings,
 	}, nil
 }
 
@@ -120,7 +131,7 @@ func (c *ChildController) Index(w http.ResponseWriter, r *http.Request) {
 
 // Store POST /api/{plural}
 func (c *ChildController) Store(w http.ResponseWriter, r *http.Request) {
-	req := requests.NewChildRequest(c.parentKey())
+	req := c.newRequest()
 	if !decode(w, r, req, func() map[string]string { return req.Validate(false, c.maxNameLen) }) {
 		return
 	}
@@ -130,6 +141,11 @@ func (c *ChildController) Store(w http.ResponseWriter, r *http.Request) {
 		var err error
 		if row, err = c.store.create(r.Context(), q, *req.Name, req.ParentID.Int32()); err != nil {
 			return err
+		}
+		if req.Settings != nil {
+			if row, err = c.store.setSettings(r.Context(), q, row.ID, req.Settings); err != nil {
+				return err
+			}
 		}
 		if req.IsActive != nil && !*req.IsActive {
 			row.IsActive = false
@@ -164,7 +180,7 @@ func (c *ChildController) Update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req := requests.NewChildRequest(c.parentKey())
+	req := c.newRequest()
 	if !decode(w, r, req, func() map[string]string { return req.Validate(true, c.maxNameLen) }) {
 		return
 	}
@@ -174,6 +190,11 @@ func (c *ChildController) Update(w http.ResponseWriter, r *http.Request) {
 		var err error
 		if row, err = c.store.update(r.Context(), q, id, optText(req.Name), optInt4(req.ParentID)); err != nil {
 			return err
+		}
+		if req.Settings != nil {
+			if row, err = c.store.setSettings(r.Context(), q, id, req.Settings); err != nil {
+				return err
+			}
 		}
 		if req.IsActive != nil && *req.IsActive != row.IsActive {
 			row.IsActive = *req.IsActive

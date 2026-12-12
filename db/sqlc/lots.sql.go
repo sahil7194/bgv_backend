@@ -88,7 +88,7 @@ INSERT INTO lots (
 ) VALUES (
     $1, $2
 )
-RETURNING id, name, company_id, is_active, created_at, updated_at, deleted_at
+RETURNING id, name, company_id, is_active, created_at, updated_at, deleted_at, settings
 `
 
 type CreateLotParams struct {
@@ -110,6 +110,7 @@ func (q *Queries) CreateLot(ctx context.Context, arg CreateLotParams) (Lot, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Settings,
 	)
 	return i, err
 }
@@ -142,7 +143,7 @@ func (q *Queries) ForceDeleteLot(ctx context.Context, id int32) (int64, error) {
 }
 
 const getLotByID = `-- name: GetLotByID :one
-SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at
+SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at, settings
 FROM lots
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -158,12 +159,13 @@ func (q *Queries) GetLotByID(ctx context.Context, id int32) (Lot, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Settings,
 	)
 	return i, err
 }
 
 const getLotByIDWithTrashed = `-- name: GetLotByIDWithTrashed :one
-SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at
+SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at, settings
 FROM lots
 WHERE id = $1
 `
@@ -180,6 +182,7 @@ func (q *Queries) GetLotByIDWithTrashed(ctx context.Context, id int32) (Lot, err
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Settings,
 	)
 	return i, err
 }
@@ -220,7 +223,7 @@ func (q *Queries) GetLotStats(ctx context.Context) (GetLotStatsRow, error) {
 }
 
 const listLots = `-- name: ListLots :many
-SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at
+SELECT id, name, company_id, is_active, created_at, updated_at, deleted_at, settings
 FROM lots
 WHERE CASE $1::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -270,6 +273,7 @@ func (q *Queries) ListLots(ctx context.Context, arg ListLotsParams) ([]Lot, erro
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.Settings,
 		); err != nil {
 			return nil, err
 		}
@@ -315,13 +319,43 @@ func (q *Queries) SetLotActive(ctx context.Context, arg SetLotActiveParams) erro
 	return err
 }
 
+const setLotSettings = `-- name: SetLotSettings :one
+UPDATE lots
+SET settings = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+RETURNING id, name, company_id, is_active, created_at, updated_at, deleted_at, settings
+`
+
+type SetLotSettingsParams struct {
+	ID       int32  `json:"id"`
+	Settings []byte `json:"settings"`
+}
+
+// Replaces the whole settings object.
+func (q *Queries) SetLotSettings(ctx context.Context, arg SetLotSettingsParams) (Lot, error) {
+	row := q.db.QueryRow(ctx, setLotSettings, arg.ID, arg.Settings)
+	var i Lot
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CompanyID,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Settings,
+	)
+	return i, err
+}
+
 const updateLot = `-- name: UpdateLot :one
 UPDATE lots
 SET name = COALESCE($1, name),
     company_id = COALESCE($2, company_id),
     updated_at = NOW()
 WHERE id = $3 AND deleted_at IS NULL
-RETURNING id, name, company_id, is_active, created_at, updated_at, deleted_at
+RETURNING id, name, company_id, is_active, created_at, updated_at, deleted_at, settings
 `
 
 type UpdateLotParams struct {
@@ -342,6 +376,7 @@ func (q *Queries) UpdateLot(ctx context.Context, arg UpdateLotParams) (Lot, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Settings,
 	)
 	return i, err
 }
