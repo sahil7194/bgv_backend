@@ -101,7 +101,8 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 
 	// Dashboard and header search
 	dashboard := controllers.NewDashboardController(pool, q)
-	mux.Handle("GET /api/dashboard/summary", auth(http.HandlerFunc(dashboard.Summary)))
+	mux.Handle("GET /api/dashboard", auth(http.HandlerFunc(dashboard.Summary)))
+	mux.Handle("GET /api/dashboard/summary", auth(http.HandlerFunc(dashboard.Summary))) // alias
 	mux.Handle("GET /api/verifications/recent", auth(http.HandlerFunc(dashboard.Recent)))
 	mux.Handle("GET /api/employees/{id}/verification-progress", auth(http.HandlerFunc(dashboard.EmployeeProgress)))
 	mux.Handle("GET /api/search", auth(http.HandlerFunc(dashboard.Search)))

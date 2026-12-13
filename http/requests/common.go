@@ -135,8 +135,14 @@ type VerificationStatusRequest struct {
 	Description  *string `json:"description"`
 	Type         *string `json:"type"`
 	ShowOnReport *string `json:"show_on_report"`
-	IsActive     *bool   `json:"is_active"`
+	// StatusType: what the status applies to, "employee" or "verification"
+	// (default "verification" on create).
+	StatusType *string `json:"status_type"`
+	IsActive   *bool   `json:"is_active"`
 }
+
+// StatusTypes are the values of verification_statuses.status_type.
+var StatusTypes = map[string]bool{"employee": true, "verification": true}
 
 func (r *VerificationStatusRequest) Validate(partial bool) Errors {
 	errs := Errors{}
@@ -144,6 +150,12 @@ func (r *VerificationStatusRequest) Validate(partial bool) Errors {
 	str(errs, "description", r.Description, false, 5000)
 	str(errs, "type", r.Type, false, 100)
 	str(errs, "show_on_report", r.ShowOnReport, false, 255)
+	if r.StatusType != nil {
+		*r.StatusType = strings.ToLower(strings.TrimSpace(*r.StatusType))
+		if !StatusTypes[*r.StatusType] {
+			errs.add("status_type", "status_type must be one of employee, verification")
+		}
+	}
 	return errs
 }
 

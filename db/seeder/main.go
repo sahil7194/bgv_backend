@@ -7,8 +7,9 @@
 // value changed, and a missing row is created. Running it again is safe.
 //
 // Seeded: countries; India's states, districts and talukas (LGD data, see
-// india_data.go); address types; contact types; verification statuses; teams and
-// levels; test users.
+// india_data.go); address types; contact types; verification statuses (check and
+// employee statuses, see master_data.go); teams and
+// levels; test users. Employees with no status are put in "Created".
 //
 // Every seeded user's password is: Password@123 (set only when the user is created).
 package main
@@ -108,10 +109,13 @@ func seedUsers(ctx context.Context, q *db.Queries, teamIDs, levelIDs map[string]
 			return fmt.Errorf("%s: unknown level %q in team %q", u.Email, u.Level, u.Team)
 		}
 
-		var id int32
 		existing, err := q.GetUserByEmail(ctx, u.Email)
 		switch {
 		case err == nil:
+			if userUnchanged(existing, u, dob, teamID, levelID) {
+				c.unchanged++
+				continue
+			}
 			row, err := q.UpdateUser(ctx, db.UpdateUserParams{
 				ID:          existing.ID,
 				FirstName:   pgtype.Text{String: u.FirstName, Valid: true},
@@ -125,7 +129,11 @@ func seedUsers(ctx context.Context, q *db.Queries, teamIDs, levelIDs map[string]
 			if err != nil {
 				return fmt.Errorf("update %s: %w", u.Email, err)
 			}
-			id = row.ID
+			if row.IsActive != u.Active {
+				if err := q.SetUserActive(ctx, db.SetUserActiveParams{ID: row.ID, IsActive: u.Active}); err != nil {
+					return fmt.Errorf("set active %s: %w", u.Email, err)
+				}
+			}
 			c.updated++
 		case errors.Is(err, pgx.ErrNoRows):
 			row, err := q.CreateUser(ctx, db.CreateUserParams{
@@ -142,15 +150,28 @@ func seedUsers(ctx context.Context, q *db.Queries, teamIDs, levelIDs map[string]
 			if err != nil {
 				return fmt.Errorf("create %s: %w", u.Email, err)
 			}
-			id = row.ID
+			if row.IsActive != u.Active {
+				if err := q.SetUserActive(ctx, db.SetUserActiveParams{ID: row.ID, IsActive: u.Active}); err != nil {
+					return fmt.Errorf("set active %s: %w", u.Email, err)
+				}
+			}
 			c.created++
 		default:
 			return fmt.Errorf("lookup %s: %w", u.Email, err)
 		}
-
-		if err := q.SetUserActive(ctx, db.SetUserActiveParams{ID: id, IsActive: u.Active}); err != nil {
-			return fmt.Errorf("set active %s: %w", u.Email, err)
-		}
 	}
 	return nil
+}
+
+// userUnchanged reports whether the stored user already matches every seeded value,
+// so a re-run leaves the row (and its updated_at) alone.
+func userUnchanged(e db.GetUserByEmailRow, u seedUser, dob time.Time, teamID, levelID int32) bool {
+	return e.FirstName == u.FirstName &&
+		e.LastName.Valid && e.LastName.String == u.LastName &&
+		e.Gender.Valid && e.Gender.String == u.Gender &&
+		e.DateOfBirth.Valid && e.DateOfBirth.Time.Format("2006-01-02") == dob.Format("2006-01-02") &&
+		e.Mobile.Valid && e.Mobile.String == u.Mobile &&
+		e.TeamID.Valid && e.TeamID.Int32 == teamID &&
+		e.LevelID.Valid && e.LevelID.Int32 == levelID &&
+		e.IsActive == u.Active
 }

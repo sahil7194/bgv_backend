@@ -65,7 +65,7 @@ type dashboardSummary struct {
 	ByType        []checkCount `json:"by_type"`
 }
 
-// Summary GET /api/dashboard/summary?company_id=&lot_id=
+// Summary GET /api/dashboard?company_id=&lot_id= (also served at /api/dashboard/summary)
 func (c *DashboardController) Summary(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
 	company, lot := lq.Int4("company_id"), lq.Int4("lot_id")
@@ -116,7 +116,7 @@ func (c *DashboardController) Summary(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	utils.Success(w, http.StatusOK, "dashboard summary fetched successfully", out)
+	utils.Success(w, http.StatusOK, "Dashboard summary", out)
 }
 
 type recentEmployee struct {
@@ -173,7 +173,7 @@ func (c *DashboardController) Recent(w http.ResponseWriter, r *http.Request) {
 			InitiatedAt:        resources.NullableTimestamp(v.InitiatedAt),
 		}
 	})
-	utils.Success(w, http.StatusOK, "recent verifications fetched successfully", out)
+	utils.Success(w, http.StatusOK, "Recent verifications", out)
 }
 
 type checkProgress struct {

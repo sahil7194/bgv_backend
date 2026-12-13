@@ -23,14 +23,16 @@ WHERE CASE $1::text
        OR title ILIKE '%' || $2 || '%'
        OR description ILIKE '%' || $2 || '%')
   AND ($3::text IS NULL OR type = $3)
-  AND ($4::boolean IS NULL OR is_active = $4)
+  AND ($4::text IS NULL OR status_type = $4)
+  AND ($5::boolean IS NULL OR is_active = $5)
 `
 
 type CountVerificationStatusesParams struct {
-	Trashed  pgtype.Text `json:"trashed"`
-	Search   pgtype.Text `json:"search"`
-	Type     pgtype.Text `json:"type"`
-	IsActive pgtype.Bool `json:"is_active"`
+	Trashed    pgtype.Text `json:"trashed"`
+	Search     pgtype.Text `json:"search"`
+	Type       pgtype.Text `json:"type"`
+	StatusType pgtype.Text `json:"status_type"`
+	IsActive   pgtype.Bool `json:"is_active"`
 }
 
 // Total rows for the same filters as ListVerificationStatuses (for pagination metadata).
@@ -39,6 +41,7 @@ func (q *Queries) CountVerificationStatuses(ctx context.Context, arg CountVerifi
 		arg.Trashed,
 		arg.Search,
 		arg.Type,
+		arg.StatusType,
 		arg.IsActive,
 	)
 	var count int64
@@ -85,11 +88,12 @@ INSERT INTO verification_statuses (
     title,
     description,
     type,
-    show_on_report
+    show_on_report,
+    status_type
 ) VALUES (
-    $1, $2, $3, $4
+    $1, $2, $3, $4, $5
 )
-RETURNING id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at
+RETURNING id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at, status_type
 `
 
 type CreateVerificationStatusParams struct {
@@ -97,6 +101,7 @@ type CreateVerificationStatusParams struct {
 	Description  pgtype.Text `json:"description"`
 	Type         pgtype.Text `json:"type"`
 	ShowOnReport pgtype.Text `json:"show_on_report"`
+	StatusType   string      `json:"status_type"`
 }
 
 // ==========================================
@@ -108,6 +113,7 @@ func (q *Queries) CreateVerificationStatus(ctx context.Context, arg CreateVerifi
 		arg.Description,
 		arg.Type,
 		arg.ShowOnReport,
+		arg.StatusType,
 	)
 	var i VerificationStatus
 	err := row.Scan(
@@ -120,6 +126,7 @@ func (q *Queries) CreateVerificationStatus(ctx context.Context, arg CreateVerifi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.StatusType,
 	)
 	return i, err
 }
@@ -151,16 +158,33 @@ func (q *Queries) ForceDeleteVerificationStatus(ctx context.Context, id int32) (
 	return result.RowsAffected(), nil
 }
 
-const getInitialVerificationStatus = `-- name: GetInitialVerificationStatus :one
+const getInitialEmployeeStatus = `-- name: GetInitialEmployeeStatus :one
 SELECT id
 FROM verification_statuses
-WHERE deleted_at IS NULL AND is_active AND type = 'pending'
+WHERE deleted_at IS NULL AND is_active AND status_type = 'employee' AND type = 'pending'
 ORDER BY id
 LIMIT 1
 `
 
-// The status new checks start in: the oldest live, active status of type
-// 'pending' (seeded as "New").
+// The status new employees start in: the oldest live, active employee status
+// (status_type 'employee') of type 'pending' (seeded as "Created").
+func (q *Queries) GetInitialEmployeeStatus(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, getInitialEmployeeStatus)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getInitialVerificationStatus = `-- name: GetInitialVerificationStatus :one
+SELECT id
+FROM verification_statuses
+WHERE deleted_at IS NULL AND is_active AND status_type = 'verification' AND type = 'pending'
+ORDER BY id
+LIMIT 1
+`
+
+// The status new checks start in: the oldest live, active check status
+// (status_type 'verification') of type 'pending' (seeded as "New").
 func (q *Queries) GetInitialVerificationStatus(ctx context.Context) (int32, error) {
 	row := q.db.QueryRow(ctx, getInitialVerificationStatus)
 	var id int32
@@ -169,7 +193,7 @@ func (q *Queries) GetInitialVerificationStatus(ctx context.Context) (int32, erro
 }
 
 const getVerificationStatusByID = `-- name: GetVerificationStatusByID :one
-SELECT id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at
+SELECT id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at, status_type
 FROM verification_statuses
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -187,12 +211,13 @@ func (q *Queries) GetVerificationStatusByID(ctx context.Context, id int32) (Veri
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.StatusType,
 	)
 	return i, err
 }
 
 const getVerificationStatusByIDWithTrashed = `-- name: GetVerificationStatusByIDWithTrashed :one
-SELECT id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at
+SELECT id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at, status_type
 FROM verification_statuses
 WHERE id = $1
 `
@@ -211,6 +236,7 @@ func (q *Queries) GetVerificationStatusByIDWithTrashed(ctx context.Context, id i
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.StatusType,
 	)
 	return i, err
 }
@@ -251,7 +277,7 @@ func (q *Queries) GetVerificationStatusStats(ctx context.Context) (GetVerificati
 }
 
 const listVerificationStatuses = `-- name: ListVerificationStatuses :many
-SELECT id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at
+SELECT id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at, status_type
 FROM verification_statuses
 WHERE CASE $1::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -262,18 +288,20 @@ WHERE CASE $1::text
        OR title ILIKE '%' || $2 || '%'
        OR description ILIKE '%' || $2 || '%')
   AND ($3::text IS NULL OR type = $3)
-  AND ($4::boolean IS NULL OR is_active = $4)
+  AND ($4::text IS NULL OR status_type = $4)
+  AND ($5::boolean IS NULL OR is_active = $5)
 ORDER BY title, id
-LIMIT $6 OFFSET $5
+LIMIT $7 OFFSET $6
 `
 
 type ListVerificationStatusesParams struct {
-	Trashed  pgtype.Text `json:"trashed"`
-	Search   pgtype.Text `json:"search"`
-	Type     pgtype.Text `json:"type"`
-	IsActive pgtype.Bool `json:"is_active"`
-	Offset   int32       `json:"offset"`
-	Limit    int32       `json:"limit"`
+	Trashed    pgtype.Text `json:"trashed"`
+	Search     pgtype.Text `json:"search"`
+	Type       pgtype.Text `json:"type"`
+	StatusType pgtype.Text `json:"status_type"`
+	IsActive   pgtype.Bool `json:"is_active"`
+	Offset     int32       `json:"offset"`
+	Limit      int32       `json:"limit"`
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
@@ -283,6 +311,7 @@ func (q *Queries) ListVerificationStatuses(ctx context.Context, arg ListVerifica
 		arg.Trashed,
 		arg.Search,
 		arg.Type,
+		arg.StatusType,
 		arg.IsActive,
 		arg.Offset,
 		arg.Limit,
@@ -304,6 +333,7 @@ func (q *Queries) ListVerificationStatuses(ctx context.Context, arg ListVerifica
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.StatusType,
 		); err != nil {
 			return nil, err
 		}
@@ -355,9 +385,10 @@ SET title = COALESCE($1, title),
     description = COALESCE($2, description),
     type = COALESCE($3, type),
     show_on_report = COALESCE($4, show_on_report),
+    status_type = COALESCE($5, status_type),
     updated_at = NOW()
-WHERE id = $5 AND deleted_at IS NULL
-RETURNING id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at
+WHERE id = $6 AND deleted_at IS NULL
+RETURNING id, title, description, type, show_on_report, is_active, created_at, updated_at, deleted_at, status_type
 `
 
 type UpdateVerificationStatusParams struct {
@@ -365,6 +396,7 @@ type UpdateVerificationStatusParams struct {
 	Description  pgtype.Text `json:"description"`
 	Type         pgtype.Text `json:"type"`
 	ShowOnReport pgtype.Text `json:"show_on_report"`
+	StatusType   pgtype.Text `json:"status_type"`
 	ID           int32       `json:"id"`
 }
 
@@ -375,6 +407,7 @@ func (q *Queries) UpdateVerificationStatus(ctx context.Context, arg UpdateVerifi
 		arg.Description,
 		arg.Type,
 		arg.ShowOnReport,
+		arg.StatusType,
 		arg.ID,
 	)
 	var i VerificationStatus
@@ -388,6 +421,7 @@ func (q *Queries) UpdateVerificationStatus(ctx context.Context, arg UpdateVerifi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.StatusType,
 	)
 	return i, err
 }

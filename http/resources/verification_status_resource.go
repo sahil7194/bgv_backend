@@ -8,6 +8,7 @@ type VerificationStatusResource struct {
 	Description  *string `json:"description"`
 	Type         *string `json:"type"`
 	ShowOnReport *string `json:"show_on_report"`
+	StatusType   string  `json:"status_type"`
 	IsActive     bool    `json:"is_active"`
 	CreatedAt    string  `json:"created_at"`
 	UpdatedAt    string  `json:"updated_at"`
@@ -21,6 +22,7 @@ func NewVerificationStatusResource(v db.VerificationStatus) VerificationStatusRe
 		Description:  Text(v.Description),
 		Type:         Text(v.Type),
 		ShowOnReport: Text(v.ShowOnReport),
+		StatusType:   v.StatusType,
 		IsActive:     v.IsActive,
 		CreatedAt:    Timestamp(v.CreatedAt),
 		UpdatedAt:    Timestamp(v.UpdatedAt),

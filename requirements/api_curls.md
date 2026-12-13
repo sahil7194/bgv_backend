@@ -354,16 +354,18 @@ curl -s -X DELETE $BASE/api/talukas/1 -H "Authorization: Bearer $TOKEN"
 
 ## Verification statuses
 
-Filters: `search` (title), `type`, `is_active`.
+Filters: `search` (title), `type`, `status_type`, `is_active`.
+
+`status_type` says what a status applies to: `verification` (a single check; the default) or `employee` (an employee's overall status). A check only takes a `verification` status and an employee only an `employee` status; the wrong kind is a 422 on `verification_status_id`. Seeded employee statuses: Created, Insufficient, Pending, Verified.
 
 ```bash
-curl -s "$BASE/api/verification-statuses?type=test%20type&is_active=true" -H "Authorization: Bearer $TOKEN"
+curl -s "$BASE/api/verification-statuses?status_type=employee&is_active=true" -H "Authorization: Bearer $TOKEN"
 ```
 
 ```bash
 curl -s -X POST $BASE/api/verification-statuses \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"title":"test title","description":"test description","type":"test type","show_on_report":"test verification title","is_active":true}'
+  -d '{"title":"test title","description":"test description","type":"test type","show_on_report":"test verification title","status_type":"verification","is_active":true}'
 ```
 
 ```bash
@@ -500,10 +502,12 @@ curl -s -X DELETE $BASE/api/contacts/1 -H "Authorization: Bearer $TOKEN"
 
 ## Employees
 
-Filters: `search` (name, email, mobile), `company_id`, `lot_id`, `is_active`.
+Filters: `search` (name, email, mobile), `company_id`, `lot_id`, `verification_status_id`, `is_active`, `check_status`.
+
+Every employee has an overall status, `verification_status_id`: a verification status with `status_type` `employee` (Created, Insufficient, Pending, Verified). It defaults on create to the first active employee status of type `pending` (seeded as "Created") and is changed with PUT/PATCH. Responses include it as `"verification_status": {"id": 15, "name": "Created"}`.
 
 ```bash
-curl -s "$BASE/api/employees?company_id=1&lot_id=1&is_active=true" -H "Authorization: Bearer $TOKEN"
+curl -s "$BASE/api/employees?company_id=1&lot_id=1&verification_status_id=15&is_active=true" -H "Authorization: Bearer $TOKEN"
 ```
 
 ```bash
@@ -520,6 +524,12 @@ curl -s $BASE/api/employees/1 -H "Authorization: Bearer $TOKEN"
 curl -s -X PUT $BASE/api/employees/1 \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"first_name":"test","last_name":"employee","mobile":"9876543210","company_id":1,"lot_id":1,"is_active":true}'
+```
+
+```bash
+curl -s -X PATCH $BASE/api/employees/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"verification_status_id":18}'
 ```
 
 ```bash
@@ -576,13 +586,13 @@ curl -s -X DELETE $BASE/api/identity-verifications/1 -H "Authorization: Bearer $
 
 ## Dashboard
 
-Counts use the check ranks from the `verification_check_ranks` view: `cleared` is rank 1, `initiated` rank 3, `in_progress` ranks 4 and 5 (in progress, on hold), `insufficient` rank 6, `discrepancies` rank 7. `by_type` always lists all eight check types. Optional filters: `company_id`, `lot_id`.
+`GET /api/dashboard` (also at `/api/dashboard/summary`) returns `employees`, `companies`, `initiated`, `in_progress`, `insufficient`, `cleared`, `discrepancies` and `by_type` (`[{"type": "identity", "cleared": 58, "total": 64}, ...]`). Counts use the check ranks from the `verification_check_ranks` view: `cleared` is rank 1, `initiated` rank 3, `in_progress` ranks 4 and 5 (in progress, on hold), `insufficient` rank 6, `discrepancies` rank 7. `by_type` always lists all eight check types. Optional filters: `company_id`, `lot_id`.
 
 ```bash
-curl -s "$BASE/api/dashboard/summary?company_id=1" -H "Authorization: Bearer $TOKEN"
+curl -s "$BASE/api/dashboard?company_id=1" -H "Authorization: Bearer $TOKEN"
 ```
 
-Recent verification records across all eight types, newest first by `initiated_at` (falling back to `created_at`). `limit` defaults to 6, at most 50. Optional filters: `company_id`, `lot_id`.
+Recent verification records across all eight types (`id`, `type`, `verification_status`, `initiated_at`, `client_review`, and `employee` with `first_name`, `last_name`, `email`, `mobile`, `company`, `lot`), newest first by `initiated_at` (falling back to `created_at`). `limit` defaults to 6, at most 50. Optional filters: `company_id`, `lot_id`.
 
 ```bash
 curl -s "$BASE/api/verifications/recent?limit=6" -H "Authorization: Bearer $TOKEN"

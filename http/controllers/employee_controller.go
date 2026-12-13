@@ -2,9 +2,11 @@ package controllers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -22,9 +24,11 @@ func NewEmployeeController(pool *pgxpool.Pool, q *db.Queries) *EmployeeControlle
 	return &EmployeeController{base: newBase(pool, q)}
 }
 
-type employeeRefs struct{ companies, lots refCache }
+type employeeRefs struct{ companies, lots, statuses refCache }
 
-func newEmployeeRefs() employeeRefs { return employeeRefs{companies: refCache{}, lots: refCache{}} }
+func newEmployeeRefs() employeeRefs {
+	return employeeRefs{companies: refCache{}, lots: refCache{}, statuses: refCache{}}
+}
 
 func (c *EmployeeController) toResource(ctx context.Context, refs employeeRefs, e db.Employee) (resources.EmployeeResource, error) {
 	res := resources.NewEmployeeResource(e)
@@ -33,6 +37,9 @@ func (c *EmployeeController) toResource(ctx context.Context, refs employeeRefs, 
 		return res, err
 	}
 	if res.Lot, err = refs.lots.opt(ctx, e.LotID, lotName(c.q)); err != nil {
+		return res, err
+	}
+	if res.VerificationStatus, err = refs.statuses.opt(ctx, e.VerificationStatusID, verificationStatusName(c.q)); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -62,7 +69,7 @@ func checkLotCompany(ctx context.Context, q *db.Queries, e db.Employee) error {
 	return nil
 }
 
-// Index GET /api/employees?search=&company_id=&lot_id=&is_active=&check_status=&trashed=&page=&per_page=
+// Index GET /api/employees?search=&company_id=&lot_id=&verification_status_id=&is_active=&check_status=&trashed=&page=&per_page=
 // check_status is the overall verification status (see checkStatuses), e.g. in_progress.
 func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
@@ -75,14 +82,15 @@ func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p := db.ListEmployeesParams{
-		Search:    lq.Text("search"),
-		CompanyID: lq.Int4("company_id"),
-		LotID:     lq.Int4("lot_id"),
-		IsActive:  lq.Bool("is_active"),
-		CheckRank: checkRankParam,
-		Trashed:   lq.Trashed(),
-		Limit:     lq.Limit(),
-		Offset:    lq.Offset(),
+		Search:               lq.Text("search"),
+		CompanyID:            lq.Int4("company_id"),
+		LotID:                lq.Int4("lot_id"),
+		VerificationStatusID: lq.Int4("verification_status_id"),
+		IsActive:             lq.Bool("is_active"),
+		CheckRank:            checkRankParam,
+		Trashed:              lq.Trashed(),
+		Limit:                lq.Limit(),
+		Offset:               lq.Offset(),
 	}
 	if lq.Invalid(w) {
 		return
@@ -92,7 +100,7 @@ func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "list employees", err)
 		return
 	}
-	total, err := c.q.CountEmployees(r.Context(), db.CountEmployeesParams{Search: p.Search, CompanyID: p.CompanyID, LotID: p.LotID, IsActive: p.IsActive, CheckRank: p.CheckRank, Trashed: p.Trashed})
+	total, err := c.q.CountEmployees(r.Context(), db.CountEmployeesParams{Search: p.Search, CompanyID: p.CompanyID, LotID: p.LotID, VerificationStatusID: p.VerificationStatusID, IsActive: p.IsActive, CheckRank: p.CheckRank, Trashed: p.Trashed})
 	if err != nil {
 		serverError(w, "count employees", err)
 		return
@@ -119,15 +127,20 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 	var e db.Employee
 	var created map[string]int
 	err := c.inTx(r.Context(), func(q *db.Queries) error {
+		status, err := employeeStatus(r.Context(), q, req.VerificationStatusID)
+		if err != nil {
+			return err
+		}
 		row, err := q.CreateEmployee(r.Context(), db.CreateEmployeeParams{
-			FirstName:   *req.FirstName,
-			LastName:    optText(req.LastName),
-			Gender:      optText(req.Gender),
-			DateOfBirth: optDate(req.DOB()),
-			Email:       *req.Email,
-			Mobile:      optText(req.MobileString()),
-			CompanyID:   req.CompanyID.Int32(),
-			LotID:       optInt4(req.LotID),
+			FirstName:            *req.FirstName,
+			LastName:             optText(req.LastName),
+			Gender:               optText(req.Gender),
+			DateOfBirth:          optDate(req.DOB()),
+			Email:                *req.Email,
+			Mobile:               optText(req.MobileString()),
+			CompanyID:            req.CompanyID.Int32(),
+			LotID:                optInt4(req.LotID),
+			VerificationStatusID: status,
 		})
 		if err != nil {
 			return err
@@ -187,16 +200,22 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	var e db.Employee
 	err := c.inTx(r.Context(), func(q *db.Queries) error {
+		if req.VerificationStatusID != nil {
+			if err := checkStatusType(r.Context(), q, req.VerificationStatusID.Int32(), statusTypeEmployee, "verification_status_id"); err != nil {
+				return err
+			}
+		}
 		row, err := q.UpdateEmployee(r.Context(), db.UpdateEmployeeParams{
-			ID:          id,
-			FirstName:   optText(req.FirstName),
-			LastName:    optText(req.LastName),
-			Gender:      optText(req.Gender),
-			DateOfBirth: optDate(req.DOB()),
-			Email:       optText(req.Email),
-			Mobile:      optText(req.MobileString()),
-			CompanyID:   optInt4(req.CompanyID),
-			LotID:       optInt4(req.LotID),
+			ID:                   id,
+			FirstName:            optText(req.FirstName),
+			LastName:             optText(req.LastName),
+			Gender:               optText(req.Gender),
+			DateOfBirth:          optDate(req.DOB()),
+			Email:                optText(req.Email),
+			Mobile:               optText(req.MobileString()),
+			CompanyID:            optInt4(req.CompanyID),
+			LotID:                optInt4(req.LotID),
+			VerificationStatusID: optInt4(req.VerificationStatusID),
 		})
 		if err != nil {
 			return err
@@ -253,6 +272,26 @@ func (c *EmployeeController) ForceDelete(w http.ResponseWriter, r *http.Request)
 	if id, ok := pathID(w, r); ok {
 		c.forceDeleteRow(w, r, "employee", id, (*db.Queries).ForceDeleteEmployee, liveCheck(c.q.GetEmployeeByID))
 	}
+}
+
+// employeeStatus is the status a new employee starts in: the requested one (which
+// must be an "employee" status), else the initial employee status ("Created").
+// It is NULL when no employee status has been set up yet.
+func employeeStatus(ctx context.Context, q *db.Queries, requested *requests.ID) (pgtype.Int4, error) {
+	if requested != nil {
+		if err := checkStatusType(ctx, q, requested.Int32(), statusTypeEmployee, "verification_status_id"); err != nil {
+			return pgtype.Int4{}, err
+		}
+		return pgtype.Int4{Int32: requested.Int32(), Valid: true}, nil
+	}
+	id, err := q.GetInitialEmployeeStatus(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pgtype.Int4{}, nil
+	}
+	if err != nil {
+		return pgtype.Int4{}, err
+	}
+	return pgtype.Int4{Int32: id, Valid: true}, nil
 }
 
 // employeeName is a lookup used for nested {id, name} relations.

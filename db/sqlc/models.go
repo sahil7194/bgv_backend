@@ -190,19 +190,20 @@ type EducationVerification struct {
 }
 
 type Employee struct {
-	ID          int32            `json:"id"`
-	FirstName   string           `json:"first_name"`
-	LastName    pgtype.Text      `json:"last_name"`
-	Gender      pgtype.Text      `json:"gender"`
-	DateOfBirth pgtype.Date      `json:"date_of_birth"`
-	Email       string           `json:"email"`
-	Mobile      pgtype.Text      `json:"mobile"`
-	CompanyID   int32            `json:"company_id"`
-	LotID       pgtype.Int4      `json:"lot_id"`
-	IsActive    bool             `json:"is_active"`
-	CreatedAt   pgtype.Timestamp `json:"created_at"`
-	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
-	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
+	ID                   int32            `json:"id"`
+	FirstName            string           `json:"first_name"`
+	LastName             pgtype.Text      `json:"last_name"`
+	Gender               pgtype.Text      `json:"gender"`
+	DateOfBirth          pgtype.Date      `json:"date_of_birth"`
+	Email                string           `json:"email"`
+	Mobile               pgtype.Text      `json:"mobile"`
+	CompanyID            int32            `json:"company_id"`
+	LotID                pgtype.Int4      `json:"lot_id"`
+	IsActive             bool             `json:"is_active"`
+	CreatedAt            pgtype.Timestamp `json:"created_at"`
+	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
+	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
+	VerificationStatusID pgtype.Int4      `json:"verification_status_id"`
 }
 
 type EmploymentVerification struct {
@@ -476,4 +477,5 @@ type VerificationStatus struct {
 	CreatedAt    pgtype.Timestamp `json:"created_at"`
 	UpdatedAt    pgtype.Timestamp `json:"updated_at"`
 	DeletedAt    pgtype.Timestamp `json:"deleted_at"`
+	StatusType   string           `json:"status_type"`
 }

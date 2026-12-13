@@ -14,9 +14,11 @@ type EmployeeResource struct {
 	IsActive    bool    `json:"is_active"`
 	Company     *IDName `json:"company"`
 	Lot         *IDName `json:"lot"`
-	CreatedAt   string  `json:"created_at"`
-	UpdatedAt   string  `json:"updated_at"`
-	DeletedAt   *string `json:"deleted_at"`
+	// VerificationStatus: the employee's overall status (an "employee" status).
+	VerificationStatus *IDName `json:"verification_status"`
+	CreatedAt          string  `json:"created_at"`
+	UpdatedAt          string  `json:"updated_at"`
+	DeletedAt          *string `json:"deleted_at"`
 	// VerificationsCreated: only on create, the checks added from the lot's
 	// settings per type, e.g. {"education": 2, "identity": 1}.
 	VerificationsCreated map[string]int `json:"verifications_created,omitempty"`

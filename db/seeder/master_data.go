@@ -24,22 +24,32 @@ var teamLevels = []struct {
 	{"Accounts", []string{"Executive", "Manager"}},
 }
 
-// verificationStatuses: title, description, type, show_on_report.
+// verificationStatuses: title, description, type, show_on_report, status_type.
 // type groups statuses (pending, in_progress, insufficient, on_hold, closed);
-// show_on_report is the wording printed on the client report.
-var verificationStatuses = [][4]string{
-	{"New", "Check received, work not started", "pending", "Pending"},
-	{"In Progress", "Verification is being worked on", "in_progress", "In Progress"},
-	{"Sent to Vendor", "Field or vendor verification initiated", "in_progress", "In Progress"},
-	{"Insufficiency Raised", "Waiting for missing documents or details from the client", "insufficient", "Insufficient"},
-	{"Insufficiency Cleared", "Client provided the missing information", "in_progress", "In Progress"},
-	{"On Hold", "Paused at the client's request", "on_hold", "On Hold"},
-	{"QA Pending", "Completed and waiting for quality review", "in_progress", "In Progress"},
-	{"Verified Clear", "Information verified, no discrepancy", "closed", "Clear"},
-	{"Minor Discrepancy", "Verified with minor differences", "closed", "Minor Discrepancy"},
-	{"Major Discrepancy", "Verified with significant differences", "closed", "Major Discrepancy"},
-	{"Unable to Verify", "Source did not respond or could not confirm", "closed", "Unable to Verify"},
-	{"Stopped", "Check stopped by the client", "closed", "Stopped"},
+// show_on_report is the wording printed on the client report; status_type says
+// what the status applies to: "verification" (a single check) or "employee"
+// (the employee's overall case).
+//
+// New checks start in the first "verification" status of type pending (New), new
+// employees in the first "employee" status of type pending (Created).
+var verificationStatuses = [][5]string{
+	{"New", "Check received, work not started", "pending", "Pending", "verification"},
+	{"In Progress", "Verification is being worked on", "in_progress", "In Progress", "verification"},
+	{"Sent to Vendor", "Field or vendor verification initiated", "in_progress", "In Progress", "verification"},
+	{"Insufficiency Raised", "Waiting for missing documents or details from the client", "insufficient", "Insufficient", "verification"},
+	{"Insufficiency Cleared", "Client provided the missing information", "in_progress", "In Progress", "verification"},
+	{"On Hold", "Paused at the client's request", "on_hold", "On Hold", "verification"},
+	{"QA Pending", "Completed and waiting for quality review", "in_progress", "In Progress", "verification"},
+	{"Verified Clear", "Information verified, no discrepancy", "closed", "Clear", "verification"},
+	{"Minor Discrepancy", "Verified with minor differences", "closed", "Minor Discrepancy", "verification"},
+	{"Major Discrepancy", "Verified with significant differences", "closed", "Major Discrepancy", "verification"},
+	{"Unable to Verify", "Source did not respond or could not confirm", "closed", "Unable to Verify", "verification"},
+	{"Stopped", "Check stopped by the client", "closed", "Stopped", "verification"},
+
+	{"Created", "Employee added, checks not started", "pending", "Created", "employee"},
+	{"Insufficient", "Waiting for missing documents or details for one or more checks", "insufficient", "Insufficient", "employee"},
+	{"Pending", "Checks are being worked on", "in_progress", "Pending", "employee"},
+	{"Verified", "All checks completed", "closed", "Verified", "employee"},
 }
 
 var (
@@ -47,7 +57,7 @@ var (
 	contactTypesTable  = table{name: "contact_types", key: "name"}
 	teamsTable         = table{name: "teams", key: "name"}
 	levelsTable        = table{name: "levels", key: "name", parent: "team_id"}
-	verificationStatus = table{name: "verification_statuses", key: "title", extra: []string{"description", "type", "show_on_report"}}
+	verificationStatus = table{name: "verification_statuses", key: "title", extra: []string{"description", "type", "show_on_report", "status_type"}}
 )
 
 // seedMasterData seeds the lookup tables. It returns team and level ids
@@ -62,9 +72,13 @@ func seedMasterData(ctx context.Context, tx pgx.Tx) (teamIDs map[string]int32, l
 
 	recs := make([]record, len(verificationStatuses))
 	for i, s := range verificationStatuses {
-		recs[i] = record{key: s[0], extra: []any{s[1], s[2], s[3]}}
+		recs[i] = record{key: s[0], extra: []any{s[1], s[2], s[3], s[4]}}
 	}
-	if _, err = upsert(ctx, tx, verificationStatus, 0, recs); err != nil {
+	statusIDs, err := upsert(ctx, tx, verificationStatus, 0, recs)
+	if err != nil {
+		return
+	}
+	if err = backfillEmployeeStatus(ctx, tx, statusIDs["Created"]); err != nil {
 		return
 	}
 
@@ -86,4 +100,20 @@ func seedMasterData(ctx context.Context, tx pgx.Tx) (teamIDs map[string]int32, l
 		}
 	}
 	return teamIDs, levelIDs, nil
+}
+
+// backfillEmployeeStatus puts employees that have no status yet (rows from before
+// employees.verification_status_id existed) in the initial status, Created.
+func backfillEmployeeStatus(ctx context.Context, tx pgx.Tx, createdID int32) error {
+	if createdID == 0 {
+		return fmt.Errorf("employee status %q was not seeded", "Created")
+	}
+	tag, err := tx.Exec(ctx,
+		"UPDATE employees SET verification_status_id = $1, updated_at = NOW() WHERE verification_status_id IS NULL",
+		createdID)
+	if err != nil {
+		return fmt.Errorf("employees: set initial status: %w", err)
+	}
+	statsFor("employees (no status)").updated += int(tag.RowsAffected())
+	return nil
 }

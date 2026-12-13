@@ -2,8 +2,10 @@ package controllers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	db "backend_bgv/db/sqlc"
@@ -20,16 +22,17 @@ func NewVerificationStatusController(pool *pgxpool.Pool, q *db.Queries) *Verific
 	return &VerificationStatusController{base: newBase(pool, q)}
 }
 
-// Index GET /api/verification-statuses?search=&type=&is_active=&trashed=&page=&per_page=
+// Index GET /api/verification-statuses?search=&type=&status_type=&is_active=&trashed=&page=&per_page=
 func (c *VerificationStatusController) Index(w http.ResponseWriter, r *http.Request) {
 	lq := newListQuery(r)
 	p := db.ListVerificationStatusesParams{
-		Search:   lq.Text("search"),
-		Type:     lq.Text("type"),
-		IsActive: lq.Bool("is_active"),
-		Trashed:  lq.Trashed(),
-		Limit:    lq.Limit(),
-		Offset:   lq.Offset(),
+		Search:     lq.Text("search"),
+		Type:       lq.Text("type"),
+		StatusType: lq.Text("status_type"),
+		IsActive:   lq.Bool("is_active"),
+		Trashed:    lq.Trashed(),
+		Limit:      lq.Limit(),
+		Offset:     lq.Offset(),
 	}
 	if lq.Invalid(w) {
 		return
@@ -40,7 +43,7 @@ func (c *VerificationStatusController) Index(w http.ResponseWriter, r *http.Requ
 		serverError(w, "list verification statuses", err)
 		return
 	}
-	total, err := c.q.CountVerificationStatuses(r.Context(), db.CountVerificationStatusesParams{Search: p.Search, Type: p.Type, IsActive: p.IsActive, Trashed: p.Trashed})
+	total, err := c.q.CountVerificationStatuses(r.Context(), db.CountVerificationStatusesParams{Search: p.Search, Type: p.Type, StatusType: p.StatusType, IsActive: p.IsActive, Trashed: p.Trashed})
 	if err != nil {
 		serverError(w, "count verification statuses", err)
 		return
@@ -55,6 +58,10 @@ func (c *VerificationStatusController) Store(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	statusType := statusTypeVerification
+	if req.StatusType != nil {
+		statusType = *req.StatusType
+	}
 	var row db.VerificationStatus
 	err := c.inTx(r.Context(), func(q *db.Queries) error {
 		var err error
@@ -63,6 +70,7 @@ func (c *VerificationStatusController) Store(w http.ResponseWriter, r *http.Requ
 			Description:  optText(req.Description),
 			Type:         optText(req.Type),
 			ShowOnReport: optText(req.ShowOnReport),
+			StatusType:   statusType,
 		})
 		if err != nil {
 			return err
@@ -114,6 +122,7 @@ func (c *VerificationStatusController) Update(w http.ResponseWriter, r *http.Req
 			Description:  optText(req.Description),
 			Type:         optText(req.Type),
 			ShowOnReport: optText(req.ShowOnReport),
+			StatusType:   optText(req.StatusType),
 		})
 		if err != nil {
 			return err
@@ -175,4 +184,26 @@ func verificationStatusName(q *db.Queries) func(context.Context, int32) (string,
 		v, err := q.GetVerificationStatusByIDWithTrashed(ctx, id)
 		return v.Title, err
 	}
+}
+
+// Values of verification_statuses.status_type: what a status applies to.
+const (
+	statusTypeEmployee     = "employee"
+	statusTypeVerification = "verification"
+)
+
+// checkStatusType rejects a status id that does not exist or is for the other
+// kind of record (an employee status on a check, or the reverse), as a 422 on field.
+func checkStatusType(ctx context.Context, q *db.Queries, id int32, want, field string) error {
+	s, err := q.GetVerificationStatusByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fieldErrors{field: "verification status not found"}
+	}
+	if err != nil {
+		return err
+	}
+	if s.StatusType != want {
+		return fieldErrors{field: "verification status must have status_type " + want}
+	}
+	return nil
 }

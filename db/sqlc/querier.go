@@ -337,8 +337,11 @@ type Querier interface {
 	GetIdentityVerificationByID(ctx context.Context, id int32) (IdentityVerification, error)
 	GetIdentityVerificationStats(ctx context.Context) (GetIdentityVerificationStatsRow, error)
 	GetIdentityVerificationsByEmployee(ctx context.Context, employeeID int32) ([]IdentityVerification, error)
-	// The status new checks start in: the oldest live, active status of type
-	// 'pending' (seeded as "New").
+	// The status new employees start in: the oldest live, active employee status
+	// (status_type 'employee') of type 'pending' (seeded as "Created").
+	GetInitialEmployeeStatus(ctx context.Context) (int32, error)
+	// The status new checks start in: the oldest live, active check status
+	// (status_type 'verification') of type 'pending' (seeded as "New").
 	GetInitialVerificationStatus(ctx context.Context) (int32, error)
 	GetLevelByID(ctx context.Context, id int32) (Level, error)
 	// Includes soft-deleted rows: for nested relations and trash actions.
@@ -380,7 +383,8 @@ type Querier interface {
 	GetVerificationStatusStats(ctx context.Context) (GetVerificationStatusStatsRow, error)
 	// Mark every open token for an email as used (e.g. before issuing a new one).
 	InvalidatePasswordResetsByEmail(ctx context.Context, email string) error
-	// Every active status, in the order the status tabs show them.
+	// Every active check status (status_type 'verification'), in the order the
+	// status tabs show them. Employee statuses never apply to a check.
 	ListActiveVerificationStatuses(ctx context.Context) ([]ListActiveVerificationStatusesRow, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.

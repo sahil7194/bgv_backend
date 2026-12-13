@@ -26,19 +26,21 @@ WHERE CASE $1::text
        OR mobile ILIKE '%' || $2 || '%')
   AND ($3::int IS NULL OR company_id = $3)
   AND ($4::int IS NULL OR lot_id = $4)
-  AND ($5::boolean IS NULL OR is_active = $5)
+  AND ($5::int IS NULL OR verification_status_id = $5)
+  AND ($6::boolean IS NULL OR is_active = $6)
   -- Overall check status: worst rank in verification_check_ranks, 0 = no checks yet.
-  AND ($6::int IS NULL
-       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = $6)
+  AND ($7::int IS NULL
+       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = $7)
 `
 
 type CountEmployeesParams struct {
-	Trashed   pgtype.Text `json:"trashed"`
-	Search    pgtype.Text `json:"search"`
-	CompanyID pgtype.Int4 `json:"company_id"`
-	LotID     pgtype.Int4 `json:"lot_id"`
-	IsActive  pgtype.Bool `json:"is_active"`
-	CheckRank pgtype.Int4 `json:"check_rank"`
+	Trashed              pgtype.Text `json:"trashed"`
+	Search               pgtype.Text `json:"search"`
+	CompanyID            pgtype.Int4 `json:"company_id"`
+	LotID                pgtype.Int4 `json:"lot_id"`
+	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
+	IsActive             pgtype.Bool `json:"is_active"`
+	CheckRank            pgtype.Int4 `json:"check_rank"`
 }
 
 // Total rows for the same filters as ListEmployees (for pagination metadata).
@@ -48,6 +50,7 @@ func (q *Queries) CountEmployees(ctx context.Context, arg CountEmployeesParams) 
 		arg.Search,
 		arg.CompanyID,
 		arg.LotID,
+		arg.VerificationStatusID,
 		arg.IsActive,
 		arg.CheckRank,
 	)
@@ -156,22 +159,24 @@ INSERT INTO employees (
     email,
     mobile,
     company_id,
-    lot_id
+    lot_id,
+    verification_status_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
+    $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
-RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
+RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
 `
 
 type CreateEmployeeParams struct {
-	FirstName   string      `json:"first_name"`
-	LastName    pgtype.Text `json:"last_name"`
-	Gender      pgtype.Text `json:"gender"`
-	DateOfBirth pgtype.Date `json:"date_of_birth"`
-	Email       string      `json:"email"`
-	Mobile      pgtype.Text `json:"mobile"`
-	CompanyID   int32       `json:"company_id"`
-	LotID       pgtype.Int4 `json:"lot_id"`
+	FirstName            string      `json:"first_name"`
+	LastName             pgtype.Text `json:"last_name"`
+	Gender               pgtype.Text `json:"gender"`
+	DateOfBirth          pgtype.Date `json:"date_of_birth"`
+	Email                string      `json:"email"`
+	Mobile               pgtype.Text `json:"mobile"`
+	CompanyID            int32       `json:"company_id"`
+	LotID                pgtype.Int4 `json:"lot_id"`
+	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 }
 
 // ==========================================
@@ -187,6 +192,7 @@ func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) 
 		arg.Mobile,
 		arg.CompanyID,
 		arg.LotID,
+		arg.VerificationStatusID,
 	)
 	var i Employee
 	err := row.Scan(
@@ -203,6 +209,7 @@ func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.VerificationStatusID,
 	)
 	return i, err
 }
@@ -277,7 +284,7 @@ func (q *Queries) ForceDeleteEmployee(ctx context.Context, id int32) (int64, err
 
 const getEmployeeByEmail = `-- name: GetEmployeeByEmail :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       company_id, lot_id, is_active, created_at, updated_at, deleted_at
+       company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
 FROM employees
 WHERE email = $1 AND deleted_at IS NULL
 `
@@ -299,12 +306,13 @@ func (q *Queries) GetEmployeeByEmail(ctx context.Context, email string) (Employe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.VerificationStatusID,
 	)
 	return i, err
 }
 
 const getEmployeeByID = `-- name: GetEmployeeByID :one
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
 FROM employees
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -326,12 +334,13 @@ func (q *Queries) GetEmployeeByID(ctx context.Context, id int32) (Employee, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.VerificationStatusID,
 	)
 	return i, err
 }
 
 const getEmployeeByIDWithTrashed = `-- name: GetEmployeeByIDWithTrashed :one
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
 FROM employees
 WHERE id = $1
 `
@@ -354,6 +363,7 @@ func (q *Queries) GetEmployeeByIDWithTrashed(ctx context.Context, id int32) (Emp
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.VerificationStatusID,
 	)
 	return i, err
 }
@@ -394,7 +404,7 @@ func (q *Queries) GetEmployeeStats(ctx context.Context) (GetEmployeeStatsRow, er
 }
 
 const listEmployees = `-- name: ListEmployees :many
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
 FROM employees
 WHERE CASE $1::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -408,23 +418,25 @@ WHERE CASE $1::text
        OR mobile ILIKE '%' || $2 || '%')
   AND ($3::int IS NULL OR company_id = $3)
   AND ($4::int IS NULL OR lot_id = $4)
-  AND ($5::boolean IS NULL OR is_active = $5)
+  AND ($5::int IS NULL OR verification_status_id = $5)
+  AND ($6::boolean IS NULL OR is_active = $6)
   -- Overall check status: worst rank in verification_check_ranks, 0 = no checks yet.
-  AND ($6::int IS NULL
-       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = $6)
+  AND ($7::int IS NULL
+       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = $7)
 ORDER BY created_at DESC, id DESC
-LIMIT $8 OFFSET $7
+LIMIT $9 OFFSET $8
 `
 
 type ListEmployeesParams struct {
-	Trashed   pgtype.Text `json:"trashed"`
-	Search    pgtype.Text `json:"search"`
-	CompanyID pgtype.Int4 `json:"company_id"`
-	LotID     pgtype.Int4 `json:"lot_id"`
-	IsActive  pgtype.Bool `json:"is_active"`
-	CheckRank pgtype.Int4 `json:"check_rank"`
-	Offset    int32       `json:"offset"`
-	Limit     int32       `json:"limit"`
+	Trashed              pgtype.Text `json:"trashed"`
+	Search               pgtype.Text `json:"search"`
+	CompanyID            pgtype.Int4 `json:"company_id"`
+	LotID                pgtype.Int4 `json:"lot_id"`
+	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
+	IsActive             pgtype.Bool `json:"is_active"`
+	CheckRank            pgtype.Int4 `json:"check_rank"`
+	Offset               int32       `json:"offset"`
+	Limit                int32       `json:"limit"`
 }
 
 // Paginated list. All filters are optional (pass NULL to skip).
@@ -435,6 +447,7 @@ func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([
 		arg.Search,
 		arg.CompanyID,
 		arg.LotID,
+		arg.VerificationStatusID,
 		arg.IsActive,
 		arg.CheckRank,
 		arg.Offset,
@@ -461,6 +474,7 @@ func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.VerificationStatusID,
 		); err != nil {
 			return nil, err
 		}
@@ -516,21 +530,23 @@ SET first_name = COALESCE($1, first_name),
     mobile = COALESCE($6, mobile),
     company_id = COALESCE($7, company_id),
     lot_id = COALESCE($8, lot_id),
+    verification_status_id = COALESCE($9, verification_status_id),
     updated_at = NOW()
-WHERE id = $9 AND deleted_at IS NULL
-RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
+WHERE id = $10 AND deleted_at IS NULL
+RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
 `
 
 type UpdateEmployeeParams struct {
-	FirstName   pgtype.Text `json:"first_name"`
-	LastName    pgtype.Text `json:"last_name"`
-	Gender      pgtype.Text `json:"gender"`
-	DateOfBirth pgtype.Date `json:"date_of_birth"`
-	Email       pgtype.Text `json:"email"`
-	Mobile      pgtype.Text `json:"mobile"`
-	CompanyID   pgtype.Int4 `json:"company_id"`
-	LotID       pgtype.Int4 `json:"lot_id"`
-	ID          int32       `json:"id"`
+	FirstName            pgtype.Text `json:"first_name"`
+	LastName             pgtype.Text `json:"last_name"`
+	Gender               pgtype.Text `json:"gender"`
+	DateOfBirth          pgtype.Date `json:"date_of_birth"`
+	Email                pgtype.Text `json:"email"`
+	Mobile               pgtype.Text `json:"mobile"`
+	CompanyID            pgtype.Int4 `json:"company_id"`
+	LotID                pgtype.Int4 `json:"lot_id"`
+	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
+	ID                   int32       `json:"id"`
 }
 
 // Partial update: NULL params keep the existing value.
@@ -544,6 +560,7 @@ func (q *Queries) UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) 
 		arg.Mobile,
 		arg.CompanyID,
 		arg.LotID,
+		arg.VerificationStatusID,
 		arg.ID,
 	)
 	var i Employee
@@ -561,6 +578,7 @@ func (q *Queries) UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.VerificationStatusID,
 	)
 	return i, err
 }

@@ -11,21 +11,22 @@ INSERT INTO employees (
     email,
     mobile,
     company_id,
-    lot_id
+    lot_id,
+    verification_status_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
+    $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
-RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at;
+RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id;
 
 -- name: GetEmployeeByID :one
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
 FROM employees
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListEmployees :many
 -- Paginated list. All filters are optional (pass NULL to skip).
 -- trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
 FROM employees
 WHERE CASE sqlc.narg('trashed')::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -39,6 +40,7 @@ WHERE CASE sqlc.narg('trashed')::text
        OR mobile ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('company_id')::int IS NULL OR company_id = sqlc.narg('company_id'))
   AND (sqlc.narg('lot_id')::int IS NULL OR lot_id = sqlc.narg('lot_id'))
+  AND (sqlc.narg('verification_status_id')::int IS NULL OR verification_status_id = sqlc.narg('verification_status_id'))
   AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'))
   -- Overall check status: worst rank in verification_check_ranks, 0 = no checks yet.
   AND (sqlc.narg('check_rank')::int IS NULL
@@ -62,6 +64,7 @@ WHERE CASE sqlc.narg('trashed')::text
        OR mobile ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('company_id')::int IS NULL OR company_id = sqlc.narg('company_id'))
   AND (sqlc.narg('lot_id')::int IS NULL OR lot_id = sqlc.narg('lot_id'))
+  AND (sqlc.narg('verification_status_id')::int IS NULL OR verification_status_id = sqlc.narg('verification_status_id'))
   AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'))
   -- Overall check status: worst rank in verification_check_ranks, 0 = no checks yet.
   AND (sqlc.narg('check_rank')::int IS NULL
@@ -78,9 +81,10 @@ SET first_name = COALESCE(sqlc.narg('first_name'), first_name),
     mobile = COALESCE(sqlc.narg('mobile'), mobile),
     company_id = COALESCE(sqlc.narg('company_id'), company_id),
     lot_id = COALESCE(sqlc.narg('lot_id'), lot_id),
+    verification_status_id = COALESCE(sqlc.narg('verification_status_id'), verification_status_id),
     updated_at = NOW()
 WHERE id = sqlc.arg('id') AND deleted_at IS NULL
-RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at;
+RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id;
 
 -- name: SetEmployeeActive :exec
 -- Soft delete (false) / restore (true).
@@ -125,13 +129,13 @@ ORDER BY employees_count DESC, p.name;
 
 -- name: GetEmployeeByEmail :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       company_id, lot_id, is_active, created_at, updated_at, deleted_at
+       company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
 FROM employees
 WHERE email = $1 AND deleted_at IS NULL;
 
 -- name: GetEmployeeByIDWithTrashed :one
 -- Includes soft-deleted rows: for nested relations and trash actions.
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
 FROM employees
 WHERE id = $1;
 

@@ -44,7 +44,7 @@ func TestDashboardAPI(t *testing.T) {
 
 	t.Run("summary", func(t *testing.T) {
 		a.t = t
-		r := a.get("/api/dashboard/summary").status(http.StatusOK)
+		r := a.get("/api/dashboard").status(http.StatusOK)
 		r.expect("employees", 3).expect("companies", 2).expect("cleared", 2).expect("initiated", 1).
 			expect("in_progress", 2).expect("insufficient", 1).expect("discrepancies", 1)
 		byType := r.obj()["by_type"].([]any)

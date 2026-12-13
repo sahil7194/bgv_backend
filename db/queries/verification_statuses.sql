@@ -7,18 +7,28 @@ INSERT INTO verification_statuses (
     title,
     description,
     type,
-    show_on_report
+    show_on_report,
+    status_type
 ) VALUES (
-    $1, $2, $3, $4
+    $1, $2, $3, $4, $5
 )
 RETURNING *;
 
 -- name: GetInitialVerificationStatus :one
--- The status new checks start in: the oldest live, active status of type
--- 'pending' (seeded as "New").
+-- The status new checks start in: the oldest live, active check status
+-- (status_type 'verification') of type 'pending' (seeded as "New").
 SELECT id
 FROM verification_statuses
-WHERE deleted_at IS NULL AND is_active AND type = 'pending'
+WHERE deleted_at IS NULL AND is_active AND status_type = 'verification' AND type = 'pending'
+ORDER BY id
+LIMIT 1;
+
+-- name: GetInitialEmployeeStatus :one
+-- The status new employees start in: the oldest live, active employee status
+-- (status_type 'employee') of type 'pending' (seeded as "Created").
+SELECT id
+FROM verification_statuses
+WHERE deleted_at IS NULL AND is_active AND status_type = 'employee' AND type = 'pending'
 ORDER BY id
 LIMIT 1;
 
@@ -41,6 +51,7 @@ WHERE CASE sqlc.narg('trashed')::text
        OR title ILIKE '%' || sqlc.narg('search') || '%'
        OR description ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('type')::text IS NULL OR type = sqlc.narg('type'))
+  AND (sqlc.narg('status_type')::text IS NULL OR status_type = sqlc.narg('status_type'))
   AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'))
 ORDER BY title, id
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
@@ -58,6 +69,7 @@ WHERE CASE sqlc.narg('trashed')::text
        OR title ILIKE '%' || sqlc.narg('search') || '%'
        OR description ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('type')::text IS NULL OR type = sqlc.narg('type'))
+  AND (sqlc.narg('status_type')::text IS NULL OR status_type = sqlc.narg('status_type'))
   AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'));
 
 -- name: UpdateVerificationStatus :one
@@ -67,6 +79,7 @@ SET title = COALESCE(sqlc.narg('title'), title),
     description = COALESCE(sqlc.narg('description'), description),
     type = COALESCE(sqlc.narg('type'), type),
     show_on_report = COALESCE(sqlc.narg('show_on_report'), show_on_report),
+    status_type = COALESCE(sqlc.narg('status_type'), status_type),
     updated_at = NOW()
 WHERE id = sqlc.arg('id') AND deleted_at IS NULL
 RETURNING *;

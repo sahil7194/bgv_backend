@@ -48,7 +48,7 @@ const countPccVerificationsByStatus = `-- name: CountPccVerificationsByStatus :m
 SELECT p.id AS verification_status_id, p.title AS verification_status_title, COUNT(c.id) AS pcc_verifications_count
 FROM verification_statuses p
 LEFT JOIN pcc_verifications c ON c.verification_status_id = p.id AND c.deleted_at IS NULL
-WHERE p.deleted_at IS NULL
+WHERE p.deleted_at IS NULL AND p.status_type = 'verification'
 GROUP BY p.id, p.title
 ORDER BY pcc_verifications_count DESC, p.title
 `

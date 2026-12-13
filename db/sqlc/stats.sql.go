@@ -67,7 +67,7 @@ func (q *Queries) EmployeeRankCountsByLot(ctx context.Context, arg EmployeeRankC
 const listActiveVerificationStatuses = `-- name: ListActiveVerificationStatuses :many
 SELECT id, title, type
 FROM verification_statuses
-WHERE deleted_at IS NULL AND is_active
+WHERE deleted_at IS NULL AND is_active AND status_type = 'verification'
 ORDER BY title, id
 `
 
@@ -77,7 +77,8 @@ type ListActiveVerificationStatusesRow struct {
 	Type  pgtype.Text `json:"type"`
 }
 
-// Every active status, in the order the status tabs show them.
+// Every active check status (status_type 'verification'), in the order the
+// status tabs show them. Employee statuses never apply to a check.
 func (q *Queries) ListActiveVerificationStatuses(ctx context.Context) ([]ListActiveVerificationStatusesRow, error) {
 	rows, err := q.db.Query(ctx, listActiveVerificationStatuses)
 	if err != nil {

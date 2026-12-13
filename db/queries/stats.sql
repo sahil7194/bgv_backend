@@ -48,8 +48,9 @@ WHERE v.kind = sqlc.arg('kind')::text
 GROUP BY v.verification_status_id;
 
 -- name: ListActiveVerificationStatuses :many
--- Every active status, in the order the status tabs show them.
+-- Every active check status (status_type 'verification'), in the order the
+-- status tabs show them. Employee statuses never apply to a check.
 SELECT id, title, type
 FROM verification_statuses
-WHERE deleted_at IS NULL AND is_active
+WHERE deleted_at IS NULL AND is_active AND status_type = 'verification'
 ORDER BY title, id;

@@ -208,6 +208,9 @@ func (c *VerificationController) Store(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := c.save(r.Context(), values, func(q *db.Queries) (db.IdentityVerification, error) {
+		if err := checkStatusType(r.Context(), q, req.VerificationStatusID.Int32(), statusTypeVerification, "verification_status_id"); err != nil {
+			return db.IdentityVerification{}, err
+		}
 		return c.store.create(r.Context(), q, db.CreateIdentityVerificationParams{
 			EmployeeID:           req.EmployeeID.Int32(),
 			VerificationStatusID: req.VerificationStatusID.Int32(),
@@ -248,6 +251,11 @@ func (c *VerificationController) Update(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	v, err := c.save(r.Context(), values, func(q *db.Queries) (db.IdentityVerification, error) {
+		if req.VerificationStatusID != nil {
+			if err := checkStatusType(r.Context(), q, req.VerificationStatusID.Int32(), statusTypeVerification, "verification_status_id"); err != nil {
+				return db.IdentityVerification{}, err
+			}
+		}
 		return c.store.update(r.Context(), q, db.UpdateIdentityVerificationParams{
 			ID:                   id,
 			EmployeeID:           optInt4(req.EmployeeID),
