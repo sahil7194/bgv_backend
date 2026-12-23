@@ -72,9 +72,13 @@ func (c *DashboardController) Summary(w http.ResponseWriter, r *http.Request) {
 	if lq.Invalid(w) {
 		return
 	}
+	lotIDs, ok := scopeFilter(w, r, &company, lot)
+	if !ok {
+		return
+	}
 	ctx := r.Context()
 
-	employees, err := c.q.CountEmployeesInScope(ctx, db.CountEmployeesInScopeParams{CompanyID: company, LotID: lot})
+	employees, err := c.q.CountEmployeesInScope(ctx, db.CountEmployeesInScopeParams{CompanyID: company, LotID: lot, LotIds: lotIDs})
 	if err != nil {
 		serverError(w, "dashboard summary", err)
 		return
@@ -84,7 +88,7 @@ func (c *DashboardController) Summary(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "dashboard summary", err)
 		return
 	}
-	rows, err := c.q.DashboardCheckCounts(ctx, db.DashboardCheckCountsParams{CompanyID: company, LotID: lot})
+	rows, err := c.q.DashboardCheckCounts(ctx, db.DashboardCheckCountsParams{CompanyID: company, LotID: lot, LotIds: lotIDs})
 	if err != nil {
 		serverError(w, "dashboard summary", err)
 		return
@@ -146,8 +150,12 @@ func (c *DashboardController) Recent(w http.ResponseWriter, r *http.Request) {
 	if lq.Invalid(w) {
 		return
 	}
+	lotIDs, ok := scopeFilter(w, r, &company, lot)
+	if !ok {
+		return
+	}
 
-	rows, err := c.q.RecentVerifications(r.Context(), db.RecentVerificationsParams{CompanyID: company, LotID: lot, Limit: limit})
+	rows, err := c.q.RecentVerifications(r.Context(), db.RecentVerificationsParams{CompanyID: company, LotID: lot, LotIds: lotIDs, Limit: limit})
 	if err != nil {
 		serverError(w, "recent verifications", err)
 		return

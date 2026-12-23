@@ -78,7 +78,8 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	// Lookup types
 	resource(mux, auth, "/api/address-types", controllers.NewAddressTypeController(pool, q))
 	resource(mux, auth, "/api/contact-types", controllers.NewContactTypeController(pool, q))
-	resource(mux, auth, "/api/verification-statuses", controllers.NewVerificationStatusController(pool, q))
+	statuses := controllers.NewVerificationStatusController(pool, q)
+	resource(mux, auth, "/api/verification-statuses", statuses)
 
 	// Clients
 	resource(mux, auth, "/api/addresses", controllers.NewAddressController(pool, q))
@@ -87,17 +88,24 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	resource(mux, auth, "/api/contacts", controllers.NewContactController(pool, q))
 
 	// Background verification
-	resource(mux, auth, "/api/employees", controllers.NewEmployeeController(pool, q))
-	resource(mux, auth, "/api/identity-verifications", controllers.NewIdentityVerificationController(pool, q))
-	resource(mux, auth, "/api/education-verifications", controllers.NewEducationVerificationController(pool, q))
-	resource(mux, auth, "/api/address-verifications", controllers.NewAddressVerificationController(pool, q))
-	resource(mux, auth, "/api/pcc-verifications", controllers.NewPccVerificationController(pool, q))
-	resource(mux, auth, "/api/employment-verifications", controllers.NewEmploymentVerificationController(pool, q))
-	resource(mux, auth, "/api/reference-verifications", controllers.NewReferenceVerificationController(pool, q))
-	resource(mux, auth, "/api/icr-verifications", controllers.NewIcrVerificationController(pool, q))
-	resource(mux, auth, "/api/document-verifications", controllers.NewDocumentVerificationController(pool, q))
+	employees := controllers.NewEmployeeController(pool, q)
+	resource(mux, auth, "/api/employees", employees)
+	verifications := map[string]*controllers.VerificationController{
+		"identity":   controllers.NewIdentityVerificationController(pool, q),
+		"education":  controllers.NewEducationVerificationController(pool, q),
+		"address":    controllers.NewAddressVerificationController(pool, q),
+		"pcc":        controllers.NewPccVerificationController(pool, q),
+		"employment": controllers.NewEmploymentVerificationController(pool, q),
+		"reference":  controllers.NewReferenceVerificationController(pool, q),
+		"icr":        controllers.NewIcrVerificationController(pool, q),
+		"document":   controllers.NewDocumentVerificationController(pool, q),
+	}
+	for kind, c := range verifications {
+		resource(mux, auth, "/api/"+kind+"-verifications", c)
+	}
 
-	mux.Handle("GET /api/verification-summary", auth(http.HandlerFunc(controllers.NewVerificationSummaryController(pool, q).Index)))
+	summary := controllers.NewVerificationSummaryController(pool, q)
+	mux.Handle("GET /api/verification-summary", auth(http.HandlerFunc(summary.Index)))
 
 	// Dashboard and header search
 	dashboard := controllers.NewDashboardController(pool, q)
@@ -117,6 +125,60 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	uploads := controllers.NewUploadController(cfg.UploadDir, cfg.UploadMaxMB)
 	mux.Handle("POST /api/uploads", auth(http.HandlerFunc(uploads.Store)))
 	mux.Handle("GET /api/uploads/{name}", auth(http.HandlerFunc(uploads.Show)))
+
+	// Candidate form, console side: who can be invited, send links, read answers.
+	invites := controllers.NewCandidateInviteController(pool, q, cfg.FormBaseURL, cfg.InviteTTL)
+	mux.Handle("GET /api/candidate-invites", auth(http.HandlerFunc(invites.Index)))
+	mux.Handle("POST /api/candidate-invites/send", auth(http.HandlerFunc(invites.Send)))
+	mux.Handle("GET /api/employees/{id}/invite", auth(http.HandlerFunc(invites.EmployeeInvite)))
+
+	// Candidate form, public: the {token} from the invite link is the only credential.
+	form := controllers.NewCandidateFormController(pool, q, uploads)
+	const pub = "/api/public/invites/{token}"
+	mux.HandleFunc("GET "+pub, form.Config)
+	mux.HandleFunc("GET "+pub+"/lookups/states", form.States)
+	mux.HandleFunc("GET "+pub+"/lookups/districts", form.Districts)
+	mux.HandleFunc("GET "+pub+"/lookups/countries", form.Countries)
+	mux.HandleFunc("GET "+pub+"/steps", form.Steps)
+	mux.HandleFunc("GET "+pub+"/steps/{step}", form.Step)
+	mux.HandleFunc("PUT "+pub+"/steps/{step}", form.SaveStep)
+	mux.HandleFunc("POST "+pub+"/uploads", form.Upload)
+	mux.HandleFunc("GET "+pub+"/uploads/{name}", form.UploadShow)
+	mux.HandleFunc("POST "+pub+"/submit", form.Submit)
+
+	// Staff management of client portal logins.
+	resource(mux, auth, "/api/clients", controllers.NewClientController(pool, q))
+
+	// Client portal: /api/client/... Client tokens have their own issuer, so they
+	// are refused on staff routes and staff tokens are refused here. Every handler
+	// sees only the client's company and assigned lots.
+	clientJWT := utils.NewJWTManager(cfg.JWTSecret, cfg.Name+"-client", cfg.JWTTTL)
+	client := middleware.AuthenticateClient(clientJWT, controllers.LoadClientScope(q))
+	clientAuth := controllers.NewClientAuthController(cfg, pool, q, clientJWT)
+	portal := controllers.NewClientPortalController(pool, q)
+	mux.HandleFunc("POST /api/client/auth/login", clientAuth.Login)
+	mux.HandleFunc("POST /api/client/auth/forgot-password", clientAuth.ForgotPassword)
+	mux.HandleFunc("POST /api/client/auth/reset-password", clientAuth.ResetPassword)
+	clientRoutes := map[string]http.HandlerFunc{
+		"GET /api/client/auth/me":                 clientAuth.Me,
+		"GET /api/client/lots":                    portal.Lots,
+		"GET /api/client/lots/stats":              stats.Lots,
+		"GET /api/client/dashboard":               dashboard.Summary,
+		"GET /api/client/verifications/recent":    dashboard.Recent,
+		"GET /api/client/employees":               employees.Index,
+		"GET /api/client/employees/{id}":          employees.Show,
+		"POST /api/client/employees":              employees.Store,
+		"GET /api/client/verification-summary":    summary.Index,
+		"GET /api/client/verification-statuses":   statuses.Index,
+		"GET /api/client/candidate-invites":       invites.Index,
+		"POST /api/client/candidate-invites/send": invites.Send,
+	}
+	for kind, c := range verifications {
+		clientRoutes["GET /api/client/"+kind+"-verifications"] = c.ClientIndex
+	}
+	for pattern, h := range clientRoutes {
+		mux.Handle(pattern, client(h))
+	}
 
 	return middleware.CORS(cfg.CORSAllowedOrigins, cfg.IsLocal())(mux)
 }

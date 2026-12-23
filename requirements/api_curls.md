@@ -450,7 +450,9 @@ Filters: `search`, `company_id`, `is_active`.
 curl -s "$BASE/api/lots?company_id=1" -H "Authorization: Bearer $TOKEN"
 ```
 
-`settings` is an optional JSON object stored as-is (JSONB). Any keys are allowed; under `settings.verifications` each entry may have `count` (whole number, 0 or more) and `price` (number, 0 or more), and the check names are up to you. Sending `settings` replaces the whole object; leaving it out keeps the current one. A new lot without `settings` gets `{}`.
+`settings` is an optional JSON object stored as-is (JSONB). Any keys are allowed; under `settings.verifications` each entry may have `count` (whole number, 0 or more) and `price` (number, 0 or more), and the check names are up to you.
+
+For the candidate form, each entry may also have `min` and `max` (whole numbers 0–50, `min` ≤ `max`: how many entries the candidate must give) and `options` (per-check form settings: `document_types`, `required_document_types`, `back_photo_required_for` for identity; `proof_required` for address; `course_levels` for education; `allow_fresher`, `payslips_required` for employment). `min` defaults to `count` (or 1), `max` to the larger of `min` and `count`. Sending `settings` replaces the whole object; leaving it out keeps the current one. A new lot without `settings` gets `{}`.
 
 ```bash
 curl -s -X POST $BASE/api/lots \
@@ -632,4 +634,77 @@ Records of one check type (`identity`, `education`, `address`, `icr`, `pcc`, `em
 
 ```bash
 curl -s "$BASE/api/verifications/education/status-counts?employee_id=1" -H "Authorization: Bearer $TOKEN"
+```
+
+
+## Candidate invites
+
+Employees in the **Created** status, with their latest invite. Filters: `status` (`all`, `not_sent`, `sent`), `company_id`, `lot_id`, `search`. `meta.counts` has rows per status.
+
+```bash
+curl -s "$BASE/api/candidate-invites?status=not_sent" -H "Authorization: Bearer $TOKEN"
+```
+
+Creates a new link (token + expiry, `INVITE_TTL_DAYS`, default 14) for each employee; their older open links stop working. No email is sent yet: each row has the link in `form_url` (only returned here; the token is stored hashed).
+
+```bash
+curl -s -X POST $BASE/api/candidate-invites/send \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"employee_ids":[1,2]}'
+```
+
+The latest invite and the candidate's saved steps (drafts too), read-only:
+
+```bash
+curl -s $BASE/api/employees/1/invite -H "Authorization: Bearer $TOKEN"
+```
+
+The candidate's own endpoints (`/api/public/invites/{token}/...`, no login) follow `invite_form/docs/candidate-api-contract.md`. On submit the answers fill the employee's verification rows and the employee moves to the **Submitted** status.
+
+## Clients (client portal logins)
+
+Staff manage who can sign in to the client portal. A client belongs to one company and sees only the lots in `lot_ids`, which must all belong to that company. Sending `lot_ids` replaces the client's lots; moving a client to another company without `lot_ids` removes them. Filters: `search`, `company_id`, `lot_id`, `is_active`, `trashed`.
+
+```bash
+curl -s -X POST $BASE/api/clients \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"first_name":"Asha","last_name":"Rao","email":"hr@acme.com","password":"Client@123","company_id":5,"lot_ids":[6,7]}'
+```
+
+```bash
+curl -s -X PUT $BASE/api/clients/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"lot_ids":[6],"is_active":true}'
+```
+
+Show, list, delete, restore and permanent delete work as for users.
+
+## Client portal (`/api/client/...`)
+
+The client signs in here, and the token only works on `/api/client` routes (a staff token gets `401` here, a client token `401` on staff routes). The client and their lots are reloaded on every request, so deactivating a client or changing their lots applies at once.
+
+```bash
+CTOKEN=$(curl -s -X POST $BASE/api/client/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"hr@acme.com","password":"Client@123"}' | jq -r '.data.access_token')
+```
+
+`user` (login and `GET /api/client/auth/me`) carries `company {id, name}` and `lots [{id, name}]`. Forgot and reset password: `POST /api/client/auth/forgot-password`, `POST /api/client/auth/reset-password`, same bodies as for staff (the reset email is not sent yet; in local env the token is logged).
+
+| Endpoint | Same as |
+|---|---|
+| `GET /api/client/lots` | `/api/lots`, settings with only `count` per check |
+| `GET /api/client/lots/stats` | `/api/lots/stats` |
+| `GET /api/client/dashboard` | `/api/dashboard` |
+| `GET /api/client/verifications/recent` | `/api/verifications/recent` |
+| `GET /api/client/employees`, `GET /api/client/employees/{id}`, `POST /api/client/employees` | `/api/employees` (`lot_id` required, one of the client's lots; `company_id` may be left out) |
+| `GET /api/client/verification-summary` | `/api/verification-summary` |
+| `GET /api/client/{type}-verifications?employee_id=` | `/api/{type}-verifications`, `employee_id` required, client-safe fields only, `doc_number` as its last 4 characters |
+| `GET /api/client/verification-statuses` | `/api/verification-statuses` |
+| `GET /api/client/candidate-invites`, `POST /api/client/candidate-invites/send` | `/api/candidate-invites` |
+
+Scope: only employees of the client's company in their lots. Another `company_id` is `403` (a missing one means their own); a lot, employee or `employee_ids` entry outside the scope does not exist (`404` for one record, `422` in a body, no rows in a list).
+
+```bash
+curl -s "$BASE/api/client/employees?lot_id=6" -H "Authorization: Bearer $CTOKEN"
 ```

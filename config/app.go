@@ -2,6 +2,7 @@ package config
 
 import (
 	"log"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -26,6 +27,11 @@ type AppConfig struct {
 	UploadDir string
 	// Largest upload in megabytes (UPLOAD_MAX_MB).
 	UploadMaxMB int
+	// Where the candidate form runs (FORM_BASE_URL); invite links are <FormBaseURL>/v/<token>.
+	// Its origin is allowed by CORS too.
+	FormBaseURL string
+	// How long an invite link works (INVITE_TTL_DAYS).
+	InviteTTL time.Duration
 }
 
 func LoadApp() AppConfig {
@@ -40,6 +46,11 @@ func LoadApp() AppConfig {
 		DataEncryptionKey:  os.Getenv("DATA_ENCRYPTION_KEY"),
 		UploadDir:          getEnv("UPLOAD_DIR", "storage/uploads"),
 		UploadMaxMB:        getEnvInt("UPLOAD_MAX_MB", 10),
+		FormBaseURL:        strings.TrimRight(getEnv("FORM_BASE_URL", "http://localhost:4200"), "/"),
+		InviteTTL:          time.Duration(getEnvInt("INVITE_TTL_DAYS", 14)) * 24 * time.Hour,
+	}
+	if u, err := url.Parse(cfg.FormBaseURL); err == nil && u.Scheme != "" && u.Host != "" {
+		cfg.CORSAllowedOrigins = append(cfg.CORSAllowedOrigins, u.Scheme+"://"+u.Host)
 	}
 
 	if len(cfg.JWTSecret) < 32 {

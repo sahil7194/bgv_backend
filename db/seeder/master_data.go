@@ -47,6 +47,7 @@ var verificationStatuses = [][5]string{
 	{"Stopped", "Check stopped by the client", "closed", "Stopped", "verification"},
 
 	{"Created", "Employee added, checks not started", "pending", "Created", "employee"},
+	{"Submitted", "Candidate submitted the verification form", "in_progress", "Submitted", "employee"},
 	{"Insufficient", "Waiting for missing documents or details for one or more checks", "insufficient", "Insufficient", "employee"},
 	{"Pending", "Checks are being worked on", "in_progress", "Pending", "employee"},
 	{"Verified", "All checks completed", "closed", "Verified", "employee"},

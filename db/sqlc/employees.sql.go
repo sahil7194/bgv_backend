@@ -26,11 +26,12 @@ WHERE CASE $1::text
        OR mobile ILIKE '%' || $2 || '%')
   AND ($3::int IS NULL OR company_id = $3)
   AND ($4::int IS NULL OR lot_id = $4)
-  AND ($5::int IS NULL OR verification_status_id = $5)
-  AND ($6::boolean IS NULL OR is_active = $6)
+  AND ($5::int[] IS NULL OR lot_id = ANY ($5::int[]))
+  AND ($6::int IS NULL OR verification_status_id = $6)
+  AND ($7::boolean IS NULL OR is_active = $7)
   -- Overall check status: worst rank in verification_check_ranks, 0 = no checks yet.
-  AND ($7::int IS NULL
-       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = $7)
+  AND ($8::int IS NULL
+       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = $8)
 `
 
 type CountEmployeesParams struct {
@@ -38,6 +39,7 @@ type CountEmployeesParams struct {
 	Search               pgtype.Text `json:"search"`
 	CompanyID            pgtype.Int4 `json:"company_id"`
 	LotID                pgtype.Int4 `json:"lot_id"`
+	LotIds               []int32     `json:"lot_ids"`
 	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 	IsActive             pgtype.Bool `json:"is_active"`
 	CheckRank            pgtype.Int4 `json:"check_rank"`
@@ -50,6 +52,7 @@ func (q *Queries) CountEmployees(ctx context.Context, arg CountEmployeesParams) 
 		arg.Search,
 		arg.CompanyID,
 		arg.LotID,
+		arg.LotIds,
 		arg.VerificationStatusID,
 		arg.IsActive,
 		arg.CheckRank,
@@ -135,15 +138,17 @@ FROM employees
 WHERE deleted_at IS NULL
   AND ($1::int IS NULL OR company_id = $1)
   AND ($2::int IS NULL OR lot_id = $2)
+  AND ($3::int[] IS NULL OR lot_id = ANY ($3::int[]))
 `
 
 type CountEmployeesInScopeParams struct {
 	CompanyID pgtype.Int4 `json:"company_id"`
 	LotID     pgtype.Int4 `json:"lot_id"`
+	LotIds    []int32     `json:"lot_ids"`
 }
 
 func (q *Queries) CountEmployeesInScope(ctx context.Context, arg CountEmployeesInScopeParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countEmployeesInScope, arg.CompanyID, arg.LotID)
+	row := q.db.QueryRow(ctx, countEmployeesInScope, arg.CompanyID, arg.LotID, arg.LotIds)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -164,7 +169,7 @@ INSERT INTO employees (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
-RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
+RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id, father_name, marital_status, nationality, photo_file
 `
 
 type CreateEmployeeParams struct {
@@ -210,6 +215,10 @@ func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) 
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.VerificationStatusID,
+		&i.FatherName,
+		&i.MaritalStatus,
+		&i.Nationality,
+		&i.PhotoFile,
 	)
 	return i, err
 }
@@ -233,12 +242,14 @@ FROM verification_check_ranks r
 JOIN employees e ON e.id = r.employee_id AND e.deleted_at IS NULL
 WHERE ($1::int IS NULL OR e.company_id = $1)
   AND ($2::int IS NULL OR e.lot_id = $2)
+  AND ($3::int[] IS NULL OR e.lot_id = ANY ($3::int[]))
 GROUP BY r.employee_id, r.kind
 `
 
 type EmployeeCheckRanksParams struct {
 	CompanyID pgtype.Int4 `json:"company_id"`
 	LotID     pgtype.Int4 `json:"lot_id"`
+	LotIds    []int32     `json:"lot_ids"`
 }
 
 type EmployeeCheckRanksRow struct {
@@ -249,7 +260,7 @@ type EmployeeCheckRanksRow struct {
 
 // Worst rank per employee and check type, for the employees in scope (verification summary).
 func (q *Queries) EmployeeCheckRanks(ctx context.Context, arg EmployeeCheckRanksParams) ([]EmployeeCheckRanksRow, error) {
-	rows, err := q.db.Query(ctx, employeeCheckRanks, arg.CompanyID, arg.LotID)
+	rows, err := q.db.Query(ctx, employeeCheckRanks, arg.CompanyID, arg.LotID, arg.LotIds)
 	if err != nil {
 		return nil, err
 	}
@@ -261,6 +272,37 @@ func (q *Queries) EmployeeCheckRanks(ctx context.Context, arg EmployeeCheckRanks
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const filterEmployeeIDsInLots = `-- name: FilterEmployeeIDsInLots :many
+SELECT id FROM employees
+WHERE id = ANY ($1::int[]) AND deleted_at IS NULL AND lot_id = ANY ($2::int[])
+`
+
+type FilterEmployeeIDsInLotsParams struct {
+	Ids    []int32 `json:"ids"`
+	LotIds []int32 `json:"lot_ids"`
+}
+
+// The given employees that are live and in one of the given lots (client scope).
+func (q *Queries) FilterEmployeeIDsInLots(ctx context.Context, arg FilterEmployeeIDsInLotsParams) ([]int32, error) {
+	rows, err := q.db.Query(ctx, filterEmployeeIDsInLots, arg.Ids, arg.LotIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int32{}
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -284,7 +326,7 @@ func (q *Queries) ForceDeleteEmployee(ctx context.Context, id int32) (int64, err
 
 const getEmployeeByEmail = `-- name: GetEmployeeByEmail :one
 SELECT id, first_name, last_name, gender, date_of_birth, email, mobile,
-       company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
+       company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id, father_name, marital_status, nationality, photo_file
 FROM employees
 WHERE email = $1 AND deleted_at IS NULL
 `
@@ -307,12 +349,16 @@ func (q *Queries) GetEmployeeByEmail(ctx context.Context, email string) (Employe
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.VerificationStatusID,
+		&i.FatherName,
+		&i.MaritalStatus,
+		&i.Nationality,
+		&i.PhotoFile,
 	)
 	return i, err
 }
 
 const getEmployeeByID = `-- name: GetEmployeeByID :one
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id, father_name, marital_status, nationality, photo_file
 FROM employees
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -335,12 +381,16 @@ func (q *Queries) GetEmployeeByID(ctx context.Context, id int32) (Employee, erro
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.VerificationStatusID,
+		&i.FatherName,
+		&i.MaritalStatus,
+		&i.Nationality,
+		&i.PhotoFile,
 	)
 	return i, err
 }
 
 const getEmployeeByIDWithTrashed = `-- name: GetEmployeeByIDWithTrashed :one
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id, father_name, marital_status, nationality, photo_file
 FROM employees
 WHERE id = $1
 `
@@ -364,6 +414,10 @@ func (q *Queries) GetEmployeeByIDWithTrashed(ctx context.Context, id int32) (Emp
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.VerificationStatusID,
+		&i.FatherName,
+		&i.MaritalStatus,
+		&i.Nationality,
+		&i.PhotoFile,
 	)
 	return i, err
 }
@@ -404,7 +458,7 @@ func (q *Queries) GetEmployeeStats(ctx context.Context) (GetEmployeeStatsRow, er
 }
 
 const listEmployees = `-- name: ListEmployees :many
-SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
+SELECT id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id, father_name, marital_status, nationality, photo_file
 FROM employees
 WHERE CASE $1::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -418,13 +472,14 @@ WHERE CASE $1::text
        OR mobile ILIKE '%' || $2 || '%')
   AND ($3::int IS NULL OR company_id = $3)
   AND ($4::int IS NULL OR lot_id = $4)
-  AND ($5::int IS NULL OR verification_status_id = $5)
-  AND ($6::boolean IS NULL OR is_active = $6)
+  AND ($5::int[] IS NULL OR lot_id = ANY ($5::int[]))
+  AND ($6::int IS NULL OR verification_status_id = $6)
+  AND ($7::boolean IS NULL OR is_active = $7)
   -- Overall check status: worst rank in verification_check_ranks, 0 = no checks yet.
-  AND ($7::int IS NULL
-       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = $7)
+  AND ($8::int IS NULL
+       OR COALESCE((SELECT MAX(r.rank) FROM verification_check_ranks r WHERE r.employee_id = employees.id), 0) = $8)
 ORDER BY created_at DESC, id DESC
-LIMIT $9 OFFSET $8
+LIMIT $10 OFFSET $9
 `
 
 type ListEmployeesParams struct {
@@ -432,6 +487,7 @@ type ListEmployeesParams struct {
 	Search               pgtype.Text `json:"search"`
 	CompanyID            pgtype.Int4 `json:"company_id"`
 	LotID                pgtype.Int4 `json:"lot_id"`
+	LotIds               []int32     `json:"lot_ids"`
 	VerificationStatusID pgtype.Int4 `json:"verification_status_id"`
 	IsActive             pgtype.Bool `json:"is_active"`
 	CheckRank            pgtype.Int4 `json:"check_rank"`
@@ -447,6 +503,7 @@ func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([
 		arg.Search,
 		arg.CompanyID,
 		arg.LotID,
+		arg.LotIds,
 		arg.VerificationStatusID,
 		arg.IsActive,
 		arg.CheckRank,
@@ -475,6 +532,10 @@ func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.VerificationStatusID,
+			&i.FatherName,
+			&i.MaritalStatus,
+			&i.Nationality,
+			&i.PhotoFile,
 		); err != nil {
 			return nil, err
 		}
@@ -533,7 +594,7 @@ SET first_name = COALESCE($1, first_name),
     verification_status_id = COALESCE($9, verification_status_id),
     updated_at = NOW()
 WHERE id = $10 AND deleted_at IS NULL
-RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id
+RETURNING id, first_name, last_name, gender, date_of_birth, email, mobile, company_id, lot_id, is_active, created_at, updated_at, deleted_at, verification_status_id, father_name, marital_status, nationality, photo_file
 `
 
 type UpdateEmployeeParams struct {
@@ -579,6 +640,10 @@ func (q *Queries) UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) 
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.VerificationStatusID,
+		&i.FatherName,
+		&i.MaritalStatus,
+		&i.Nationality,
+		&i.PhotoFile,
 	)
 	return i, err
 }

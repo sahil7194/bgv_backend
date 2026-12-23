@@ -72,13 +72,26 @@ func (c *VerificationSummaryController) Index(w http.ResponseWriter, r *http.Req
 	if lq.Invalid(w) {
 		return
 	}
+	lotIDs, ok := scopeFilter(w, r, &company, lot)
+	if !ok {
+		return
+	}
+	if lotIDs != nil && len(wanted) > 0 {
+		// A client gets items only for their own employees.
+		visible, err := c.q.FilterEmployeeIDsInLots(r.Context(), db.FilterEmployeeIDsInLotsParams{Ids: wanted, LotIds: lotIDs})
+		if err != nil {
+			serverError(w, "verification summary", err)
+			return
+		}
+		wanted = visible
+	}
 
-	total, err := c.q.CountEmployeesInScope(r.Context(), db.CountEmployeesInScopeParams{CompanyID: company, LotID: lot})
+	total, err := c.q.CountEmployeesInScope(r.Context(), db.CountEmployeesInScopeParams{CompanyID: company, LotID: lot, LotIds: lotIDs})
 	if err != nil {
 		serverError(w, "verification summary", err)
 		return
 	}
-	rows, err := c.q.EmployeeCheckRanks(r.Context(), db.EmployeeCheckRanksParams{CompanyID: company, LotID: lot})
+	rows, err := c.q.EmployeeCheckRanks(r.Context(), db.EmployeeCheckRanksParams{CompanyID: company, LotID: lot, LotIds: lotIDs})
 	if err != nil {
 		serverError(w, "verification summary", err)
 		return

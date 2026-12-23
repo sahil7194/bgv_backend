@@ -40,12 +40,14 @@ FROM verification_check_ranks r
 JOIN employees e ON e.id = r.employee_id AND e.deleted_at IS NULL
 WHERE ($1::int IS NULL OR e.company_id = $1)
   AND ($2::int IS NULL OR e.lot_id = $2)
+  AND ($3::int[] IS NULL OR e.lot_id = ANY ($3::int[]))
 GROUP BY r.kind, r.rank
 `
 
 type DashboardCheckCountsParams struct {
 	CompanyID pgtype.Int4 `json:"company_id"`
 	LotID     pgtype.Int4 `json:"lot_id"`
+	LotIds    []int32     `json:"lot_ids"`
 }
 
 type DashboardCheckCountsRow struct {
@@ -60,7 +62,7 @@ type DashboardCheckCountsRow struct {
 // Live verification records per check type and rank (see verification_check_ranks),
 // for employees in scope.
 func (q *Queries) DashboardCheckCounts(ctx context.Context, arg DashboardCheckCountsParams) ([]DashboardCheckCountsRow, error) {
-	rows, err := q.db.Query(ctx, dashboardCheckCounts, arg.CompanyID, arg.LotID)
+	rows, err := q.db.Query(ctx, dashboardCheckCounts, arg.CompanyID, arg.LotID, arg.LotIds)
 	if err != nil {
 		return nil, err
 	}
@@ -153,13 +155,15 @@ LEFT JOIN lots l ON l.id = e.lot_id
 JOIN verification_statuses s ON s.id = v.verification_status_id
 WHERE ($1::int IS NULL OR e.company_id = $1)
   AND ($2::int IS NULL OR e.lot_id = $2)
+  AND ($3::int[] IS NULL OR e.lot_id = ANY ($3::int[]))
 ORDER BY COALESCE(v.initiated_at, v.created_at) DESC, v.created_at DESC, v.id DESC
-LIMIT $3
+LIMIT $4
 `
 
 type RecentVerificationsParams struct {
 	CompanyID pgtype.Int4 `json:"company_id"`
 	LotID     pgtype.Int4 `json:"lot_id"`
+	LotIds    []int32     `json:"lot_ids"`
 	Limit     int32       `json:"limit"`
 }
 
@@ -183,7 +187,12 @@ type RecentVerificationsRow struct {
 
 // Newest live verification records across all eight check types.
 func (q *Queries) RecentVerifications(ctx context.Context, arg RecentVerificationsParams) ([]RecentVerificationsRow, error) {
-	rows, err := q.db.Query(ctx, recentVerifications, arg.CompanyID, arg.LotID, arg.Limit)
+	rows, err := q.db.Query(ctx, recentVerifications,
+		arg.CompanyID,
+		arg.LotID,
+		arg.LotIds,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}

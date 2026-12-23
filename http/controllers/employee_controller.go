@@ -95,12 +95,17 @@ func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 	if lq.Invalid(w) {
 		return
 	}
+	lotIDs, ok := scopeFilter(w, r, &p.CompanyID, p.LotID)
+	if !ok {
+		return
+	}
+	p.LotIds = lotIDs
 	rows, err := c.q.ListEmployees(r.Context(), p)
 	if err != nil {
 		serverError(w, "list employees", err)
 		return
 	}
-	total, err := c.q.CountEmployees(r.Context(), db.CountEmployeesParams{Search: p.Search, CompanyID: p.CompanyID, LotID: p.LotID, VerificationStatusID: p.VerificationStatusID, IsActive: p.IsActive, CheckRank: p.CheckRank, Trashed: p.Trashed})
+	total, err := c.q.CountEmployees(r.Context(), db.CountEmployeesParams{Search: p.Search, CompanyID: p.CompanyID, LotID: p.LotID, VerificationStatusID: p.VerificationStatusID, IsActive: p.IsActive, CheckRank: p.CheckRank, Trashed: p.Trashed, LotIds: p.LotIds})
 	if err != nil {
 		serverError(w, "count employees", err)
 		return
@@ -121,7 +126,11 @@ func (c *EmployeeController) Index(w http.ResponseWriter, r *http.Request) {
 // Store POST /api/employees
 func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 	var req requests.EmployeeRequest
-	if !decode(w, r, &req, func() map[string]string { return req.Validate(false) }) {
+	if !decode(w, r, &req, func() map[string]string { return clientEmployeeDefaults(r, &req, req.Validate) }) {
+		return
+	}
+	if s := clientScope(r); s != nil && req.CompanyID.Int32() != s.CompanyID {
+		utils.Error(w, http.StatusForbidden, "you can only add employees to your own company")
 		return
 	}
 	var e db.Employee
@@ -183,6 +192,10 @@ func (c *EmployeeController) Show(w http.ResponseWriter, r *http.Request) {
 	e, err := c.q.GetEmployeeByID(r.Context(), id)
 	if err != nil {
 		writeDBError(w, "show employee", err)
+		return
+	}
+	if !inClientScope(r, e) {
+		utils.Error(w, http.StatusNotFound, "record not found")
 		return
 	}
 	c.respond(w, r, http.StatusOK, "employee fetched successfully", e)
@@ -304,4 +317,27 @@ func employeeName(q *db.Queries) func(context.Context, int32) (string, error) {
 		}
 		return name, err
 	}
+}
+
+// clientEmployeeDefaults fills a client's new employee before validation: their
+// own company when company_id is left out, no status of their choosing, and a
+// lot_id that must be one of their lots.
+func clientEmployeeDefaults(r *http.Request, req *requests.EmployeeRequest, validate func(bool) requests.Errors) map[string]string {
+	s := clientScope(r)
+	if s == nil {
+		return validate(false)
+	}
+	if req.CompanyID == nil {
+		id := requests.ID(s.CompanyID)
+		req.CompanyID = &id
+	}
+	req.VerificationStatusID = nil
+	errs := validate(false)
+	switch {
+	case req.LotID == nil:
+		errs["lot_id"] = "lot_id is required"
+	case !s.HasLot(req.LotID.Int32()):
+		errs["lot_id"] = "selected lot_id does not exist"
+	}
+	return errs
 }

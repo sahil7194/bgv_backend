@@ -99,13 +99,17 @@ func (c *StatsController) Lots(w http.ResponseWriter, r *http.Request) {
 	if lq.Invalid(w) {
 		return
 	}
+	scoped, ok := scopeFilter(w, r, &company, pgtype.Int4{})
+	if !ok {
+		return
+	}
 	ctx := r.Context()
-	lots, err := c.q.ListLots(ctx, db.ListLotsParams{Search: search, CompanyID: company, IsActive: active, Limit: lq.Limit(), Offset: lq.Offset()})
+	lots, err := c.q.ListLots(ctx, db.ListLotsParams{Search: search, CompanyID: company, LotIds: scoped, IsActive: active, Limit: lq.Limit(), Offset: lq.Offset()})
 	if err != nil {
 		serverError(w, "lot stats", err)
 		return
 	}
-	total, err := c.q.CountLots(ctx, db.CountLotsParams{Search: search, CompanyID: company, IsActive: active})
+	total, err := c.q.CountLots(ctx, db.CountLotsParams{Search: search, CompanyID: company, LotIds: scoped, IsActive: active})
 	if err != nil {
 		serverError(w, "lot stats", err)
 		return

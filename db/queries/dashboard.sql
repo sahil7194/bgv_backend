@@ -10,6 +10,7 @@ FROM verification_check_ranks r
 JOIN employees e ON e.id = r.employee_id AND e.deleted_at IS NULL
 WHERE (sqlc.narg('company_id')::int IS NULL OR e.company_id = sqlc.narg('company_id'))
   AND (sqlc.narg('lot_id')::int IS NULL OR e.lot_id = sqlc.narg('lot_id'))
+  AND (sqlc.narg('lot_ids')::int[] IS NULL OR e.lot_id = ANY (sqlc.narg('lot_ids')::int[]))
 GROUP BY r.kind, r.rank;
 
 -- name: CountCompaniesInScope :one
@@ -62,6 +63,7 @@ LEFT JOIN lots l ON l.id = e.lot_id
 JOIN verification_statuses s ON s.id = v.verification_status_id
 WHERE (sqlc.narg('company_id')::int IS NULL OR e.company_id = sqlc.narg('company_id'))
   AND (sqlc.narg('lot_id')::int IS NULL OR e.lot_id = sqlc.narg('lot_id'))
+  AND (sqlc.narg('lot_ids')::int[] IS NULL OR e.lot_id = ANY (sqlc.narg('lot_ids')::int[]))
 ORDER BY COALESCE(v.initiated_at, v.created_at) DESC, v.created_at DESC, v.id DESC
 LIMIT sqlc.arg('limit');
 

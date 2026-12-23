@@ -70,6 +70,90 @@ type AddressVerification struct {
 	InsufficiencyClearedOn pgtype.Timestamp `json:"insufficiency_cleared_on"`
 	ProofFile              pgtype.Text      `json:"proof_file"`
 	Attachments            []byte           `json:"attachments"`
+	ResidingFrom           pgtype.Date      `json:"residing_from"`
+	ResidingTo             pgtype.Date      `json:"residing_to"`
+}
+
+type CandidateFormStep struct {
+	ID         int32            `json:"id"`
+	EmployeeID int32            `json:"employee_id"`
+	Step       string           `json:"step"`
+	Status     string           `json:"status"`
+	Data       []byte           `json:"data"`
+	InviteID   pgtype.Int4      `json:"invite_id"`
+	SavedAt    pgtype.Timestamp `json:"saved_at"`
+	CreatedAt  pgtype.Timestamp `json:"created_at"`
+}
+
+type CandidateInvite struct {
+	ID                 int32            `json:"id"`
+	EmployeeID         int32            `json:"employee_id"`
+	TokenHash          string           `json:"token_hash"`
+	Status             string           `json:"status"`
+	SentAt             pgtype.Timestamp `json:"sent_at"`
+	ExpiresAt          pgtype.Timestamp `json:"expires_at"`
+	SubmittedAt        pgtype.Timestamp `json:"submitted_at"`
+	Reference          pgtype.Text      `json:"reference"`
+	ConsentTextVersion pgtype.Text      `json:"consent_text_version"`
+	ConsentIp          pgtype.Text      `json:"consent_ip"`
+	ConsentUserAgent   pgtype.Text      `json:"consent_user_agent"`
+	SentBy             pgtype.Int4      `json:"sent_by"`
+	EmailStatus        string           `json:"email_status"`
+	EmailError         pgtype.Text      `json:"email_error"`
+	CreatedAt          pgtype.Timestamp `json:"created_at"`
+	UpdatedAt          pgtype.Timestamp `json:"updated_at"`
+	SentByClientID     pgtype.Int4      `json:"sent_by_client_id"`
+}
+
+type CandidateInviteEvent struct {
+	ID        int64            `json:"id"`
+	InviteID  int32            `json:"invite_id"`
+	Action    string           `json:"action"`
+	Step      pgtype.Text      `json:"step"`
+	Ip        pgtype.Text      `json:"ip"`
+	UserAgent pgtype.Text      `json:"user_agent"`
+	CreatedAt pgtype.Timestamp `json:"created_at"`
+}
+
+type CandidateUpload struct {
+	ID          int32            `json:"id"`
+	EmployeeID  int32            `json:"employee_id"`
+	InviteID    int32            `json:"invite_id"`
+	Path        string           `json:"path"`
+	Name        string           `json:"name"`
+	Size        int64            `json:"size"`
+	ContentType string           `json:"content_type"`
+	CreatedAt   pgtype.Timestamp `json:"created_at"`
+}
+
+type Client struct {
+	ID          int32            `json:"id"`
+	FirstName   string           `json:"first_name"`
+	LastName    pgtype.Text      `json:"last_name"`
+	Email       string           `json:"email"`
+	Mobile      pgtype.Text      `json:"mobile"`
+	Password    string           `json:"password"`
+	CompanyID   int32            `json:"company_id"`
+	IsActive    bool             `json:"is_active"`
+	LastLoginAt pgtype.Timestamp `json:"last_login_at"`
+	CreatedAt   pgtype.Timestamp `json:"created_at"`
+	UpdatedAt   pgtype.Timestamp `json:"updated_at"`
+	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
+}
+
+type ClientLot struct {
+	ClientID  int32            `json:"client_id"`
+	LotID     int32            `json:"lot_id"`
+	CreatedAt pgtype.Timestamp `json:"created_at"`
+}
+
+type ClientPasswordReset struct {
+	ID        int32            `json:"id"`
+	Email     string           `json:"email"`
+	Token     string           `json:"token"`
+	CreatedAt pgtype.Timestamp `json:"created_at"`
+	ExpiresAt pgtype.Timestamp `json:"expires_at"`
+	UsedAt    pgtype.Timestamp `json:"used_at"`
 }
 
 type Company struct {
@@ -204,6 +288,10 @@ type Employee struct {
 	UpdatedAt            pgtype.Timestamp `json:"updated_at"`
 	DeletedAt            pgtype.Timestamp `json:"deleted_at"`
 	VerificationStatusID pgtype.Int4      `json:"verification_status_id"`
+	FatherName           pgtype.Text      `json:"father_name"`
+	MaritalStatus        pgtype.Text      `json:"marital_status"`
+	Nationality          pgtype.Text      `json:"nationality"`
+	PhotoFile            pgtype.Text      `json:"photo_file"`
 }
 
 type EmploymentVerification struct {
@@ -246,6 +334,7 @@ type EmploymentVerification struct {
 	Payslips                  []byte           `json:"payslips"`
 	ResignationLetterFile     pgtype.Text      `json:"resignation_letter_file"`
 	AcceptanceLetterFile      pgtype.Text      `json:"acceptance_letter_file"`
+	IsCurrent                 bool             `json:"is_current"`
 }
 
 type IcrVerification struct {

@@ -22,13 +22,15 @@ WHERE CASE $1::text
   AND ($2::text IS NULL
        OR name ILIKE '%' || $2 || '%')
   AND ($3::int IS NULL OR company_id = $3)
-  AND ($4::boolean IS NULL OR is_active = $4)
+  AND ($4::int[] IS NULL OR id = ANY ($4::int[]))
+  AND ($5::boolean IS NULL OR is_active = $5)
 `
 
 type CountLotsParams struct {
 	Trashed   pgtype.Text `json:"trashed"`
 	Search    pgtype.Text `json:"search"`
 	CompanyID pgtype.Int4 `json:"company_id"`
+	LotIds    []int32     `json:"lot_ids"`
 	IsActive  pgtype.Bool `json:"is_active"`
 }
 
@@ -38,6 +40,7 @@ func (q *Queries) CountLots(ctx context.Context, arg CountLotsParams) (int64, er
 		arg.Trashed,
 		arg.Search,
 		arg.CompanyID,
+		arg.LotIds,
 		arg.IsActive,
 	)
 	var count int64
@@ -233,15 +236,17 @@ WHERE CASE $1::text
   AND ($2::text IS NULL
        OR name ILIKE '%' || $2 || '%')
   AND ($3::int IS NULL OR company_id = $3)
-  AND ($4::boolean IS NULL OR is_active = $4)
+  AND ($4::int[] IS NULL OR id = ANY ($4::int[]))
+  AND ($5::boolean IS NULL OR is_active = $5)
 ORDER BY created_at DESC, id DESC
-LIMIT $6 OFFSET $5
+LIMIT $7 OFFSET $6
 `
 
 type ListLotsParams struct {
 	Trashed   pgtype.Text `json:"trashed"`
 	Search    pgtype.Text `json:"search"`
 	CompanyID pgtype.Int4 `json:"company_id"`
+	LotIds    []int32     `json:"lot_ids"`
 	IsActive  pgtype.Bool `json:"is_active"`
 	Offset    int32       `json:"offset"`
 	Limit     int32       `json:"limit"`
@@ -254,6 +259,7 @@ func (q *Queries) ListLots(ctx context.Context, arg ListLotsParams) ([]Lot, erro
 		arg.Trashed,
 		arg.Search,
 		arg.CompanyID,
+		arg.LotIds,
 		arg.IsActive,
 		arg.Offset,
 		arg.Limit,

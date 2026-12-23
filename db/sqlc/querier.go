@@ -9,6 +9,7 @@ import (
 )
 
 type Querier interface {
+	AddClientLot(ctx context.Context, arg AddClientLotParams) error
 	// Total rows for the same filters as ListAddressTypes (for pagination metadata).
 	CountAddressTypes(ctx context.Context, arg CountAddressTypesParams) (int64, error)
 	// Total rows for the same filters as ListAddressVerifications (for pagination metadata).
@@ -17,6 +18,9 @@ type Querier interface {
 	// Total rows for the same filters as ListAddresses (for pagination metadata).
 	CountAddresses(ctx context.Context, arg CountAddressesParams) (int64, error)
 	CountAddressesByAddressType(ctx context.Context) ([]CountAddressesByAddressTypeRow, error)
+	CountCandidateInvitesForEmployee(ctx context.Context, employeeID int32) (int32, error)
+	CountCandidateUploadsSince(ctx context.Context, arg CountCandidateUploadsSinceParams) (int64, error)
+	CountClients(ctx context.Context, arg CountClientsParams) (int64, error)
 	// Total rows for the same filters as ListCompanies (for pagination metadata).
 	CountCompanies(ctx context.Context, arg CountCompaniesParams) (int64, error)
 	// Live companies; narrowed to the given company, or to the company owning the given lot.
@@ -52,6 +56,8 @@ type Querier interface {
 	// Total rows for the same filters as ListIdentityVerifications (for pagination metadata).
 	CountIdentityVerifications(ctx context.Context, arg CountIdentityVerificationsParams) (int64, error)
 	CountIdentityVerificationsByStatus(ctx context.Context) ([]CountIdentityVerificationsByStatusRow, error)
+	// Rows for the same filters as ListInviteCandidates, split by sent / not sent.
+	CountInviteCandidates(ctx context.Context, arg CountInviteCandidatesParams) (CountInviteCandidatesRow, error)
 	// Total rows for the same filters as ListLevels (for pagination metadata).
 	CountLevels(ctx context.Context, arg CountLevelsParams) (int64, error)
 	CountLevelsByTeam(ctx context.Context) ([]CountLevelsByTeamRow, error)
@@ -92,6 +98,28 @@ type Querier interface {
 	// ADDRESS_VERIFICATIONS
 	// ==========================================
 	CreateAddressVerification(ctx context.Context, arg CreateAddressVerificationParams) (AddressVerification, error)
+	// ==========================================
+	// CANDIDATE INVITES (candidate form)
+	// ==========================================
+	// sent_by is the staff user who sent it, sent_by_client_id the client (one of them).
+	CreateCandidateInvite(ctx context.Context, arg CreateCandidateInviteParams) (CandidateInvite, error)
+	// ==========================================
+	// AUDIT
+	// ==========================================
+	CreateCandidateInviteEvent(ctx context.Context, arg CreateCandidateInviteEventParams) error
+	// ==========================================
+	// CANDIDATE UPLOADS
+	// ==========================================
+	CreateCandidateUpload(ctx context.Context, arg CreateCandidateUploadParams) (CandidateUpload, error)
+	// ==========================================
+	// CLIENTS (client portal logins)
+	// Reads exclude the password column; use GetClientByEmailForAuth for login.
+	// ==========================================
+	CreateClient(ctx context.Context, arg CreateClientParams) (CreateClientRow, error)
+	// ==========================================
+	// CLIENT PASSWORD RESETS (only the token's SHA-256 is stored)
+	// ==========================================
+	CreateClientPasswordReset(ctx context.Context, arg CreateClientPasswordResetParams) error
 	// ==========================================
 	// COMPANIES
 	// ==========================================
@@ -189,6 +217,8 @@ type Querier interface {
 	DeleteAddressType(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteAddressVerification(ctx context.Context, id int32) error
+	DeleteClient(ctx context.Context, id int32) error
+	DeleteClientLots(ctx context.Context, clientID int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteCompany(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
@@ -232,6 +262,7 @@ type Querier interface {
 	DeleteUser(ctx context.Context, id int32) error
 	// Soft delete: sets deleted_at; every other query skips the row.
 	DeleteVerificationStatus(ctx context.Context, id int32) error
+	DistrictInState(ctx context.Context, arg DistrictInStateParams) (bool, error)
 	// Per check type: an employee's live records and how many are cleared (rank 1).
 	EmployeeCheckProgress(ctx context.Context, employeeID int32) ([]EmployeeCheckProgressRow, error)
 	// Worst rank per employee and check type, for the employees in scope (verification summary).
@@ -242,12 +273,15 @@ type Querier interface {
 	// Live employees per lot and worst check rank (0 when they have no records), for one
 	// company and/or the given lots. Pass NULL to skip a filter.
 	EmployeeRankCountsByLot(ctx context.Context, arg EmployeeRankCountsByLotParams) ([]EmployeeRankCountsByLotRow, error)
+	// The given employees that are live and in one of the given lots (client scope).
+	FilterEmployeeIDsInLots(ctx context.Context, arg FilterEmployeeIDsInLotsParams) ([]int32, error)
 	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteAddress(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteAddressType(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteAddressVerification(ctx context.Context, id int32) (int64, error)
+	ForceDeleteClient(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
 	ForceDeleteCompany(ctx context.Context, id int32) (int64, error)
 	// Permanent delete, only for a row that is already soft-deleted.
@@ -299,9 +333,17 @@ type Querier interface {
 	GetAddressVerificationByID(ctx context.Context, id int32) (AddressVerification, error)
 	GetAddressVerificationStats(ctx context.Context) (GetAddressVerificationStatsRow, error)
 	GetAddressVerificationsByEmployee(ctx context.Context, employeeID int32) ([]AddressVerification, error)
+	GetCandidateFormStep(ctx context.Context, arg GetCandidateFormStepParams) (CandidateFormStep, error)
+	// The invite a link points at. Replaced invites and deleted employees are not found.
+	GetCandidateInviteByTokenHash(ctx context.Context, tokenHash string) (CandidateInvite, error)
+	GetClientByEmailForAuth(ctx context.Context, email string) (GetClientByEmailForAuthRow, error)
+	GetClientByID(ctx context.Context, id int32) (GetClientByIDRow, error)
 	GetCompanyByID(ctx context.Context, id int32) (Company, error)
 	// Includes soft-deleted rows: for nested relations and trash actions.
 	GetCompanyByIDWithTrashed(ctx context.Context, id int32) (Company, error)
+	// Who the candidate can ask for help: the company's HR contact, else its
+	// Primary SPOC, else any active contact with an email.
+	GetCompanyHRContact(ctx context.Context, companyID int32) (GetCompanyHRContactRow, error)
 	GetCompanyStats(ctx context.Context) (GetCompanyStatsRow, error)
 	GetContactByID(ctx context.Context, id int32) (Contact, error)
 	GetContactStats(ctx context.Context) (GetContactStatsRow, error)
@@ -328,6 +370,7 @@ type Querier interface {
 	// Includes soft-deleted rows: for nested relations and trash actions.
 	GetEmployeeByIDWithTrashed(ctx context.Context, id int32) (Employee, error)
 	GetEmployeeStats(ctx context.Context) (GetEmployeeStatsRow, error)
+	GetEmployeeStatusByTitle(ctx context.Context, title string) (int32, error)
 	GetEmploymentVerificationByID(ctx context.Context, id int32) (EmploymentVerification, error)
 	GetEmploymentVerificationStats(ctx context.Context) (GetEmploymentVerificationStatsRow, error)
 	GetEmploymentVerificationsByEmployee(ctx context.Context, employeeID int32) ([]EmploymentVerification, error)
@@ -343,6 +386,7 @@ type Querier interface {
 	// The status new checks start in: the oldest live, active check status
 	// (status_type 'verification') of type 'pending' (seeded as "New").
 	GetInitialVerificationStatus(ctx context.Context) (int32, error)
+	GetLatestCandidateInvite(ctx context.Context, employeeID int32) (CandidateInvite, error)
 	GetLevelByID(ctx context.Context, id int32) (Level, error)
 	// Includes soft-deleted rows: for nested relations and trash actions.
 	GetLevelByIDWithTrashed(ctx context.Context, id int32) (Level, error)
@@ -375,12 +419,14 @@ type Querier interface {
 	GetUserByEmailForAuth(ctx context.Context, email string) (GetUserByEmailForAuthRow, error)
 	GetUserByID(ctx context.Context, id int32) (GetUserByIDRow, error)
 	GetUserStats(ctx context.Context) (GetUserStatsRow, error)
+	GetValidClientPasswordReset(ctx context.Context, token string) (ClientPasswordReset, error)
 	// Only returns a token that is unused and not expired.
 	GetValidPasswordResetByToken(ctx context.Context, token string) (PasswordReset, error)
 	GetVerificationStatusByID(ctx context.Context, id int32) (VerificationStatus, error)
 	// Includes soft-deleted rows: for nested relations and trash actions.
 	GetVerificationStatusByIDWithTrashed(ctx context.Context, id int32) (VerificationStatus, error)
 	GetVerificationStatusStats(ctx context.Context) (GetVerificationStatusStatsRow, error)
+	InvalidateClientPasswordResets(ctx context.Context, email string) error
 	// Mark every open token for an email as used (e.g. before issuing a new one).
 	InvalidatePasswordResetsByEmail(ctx context.Context, email string) error
 	// Every active check status (status_type 'verification'), in the order the
@@ -395,6 +441,19 @@ type Querier interface {
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListAddresses(ctx context.Context, arg ListAddressesParams) ([]Address, error)
+	// ==========================================
+	// CANDIDATE FORM STEPS
+	// ==========================================
+	ListCandidateFormSteps(ctx context.Context, employeeID int32) ([]CandidateFormStep, error)
+	ListCandidateUploadsByPaths(ctx context.Context, arg ListCandidateUploadsByPathsParams) ([]CandidateUpload, error)
+	// ==========================================
+	// CLIENT LOTS
+	// ==========================================
+	// The live lots a client can see, that still belong to the client's company.
+	ListClientLots(ctx context.Context, clientID int32) ([]ListClientLotsRow, error)
+	// Paginated list. All filters are optional (pass NULL to skip).
+	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
+	ListClients(ctx context.Context, arg ListClientsParams) ([]ListClientsRow, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListCompanies(ctx context.Context, arg ListCompaniesParams) ([]Company, error)
@@ -428,12 +487,17 @@ type Querier interface {
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListIdentityVerifications(ctx context.Context, arg ListIdentityVerificationsParams) ([]IdentityVerification, error)
+	// Employees waiting for the candidate form (overall status = status_id, i.e.
+	// Created), with their latest invite. invite_id is 0 when none was sent yet.
+	ListInviteCandidates(ctx context.Context, arg ListInviteCandidatesParams) ([]ListInviteCandidatesRow, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListLevels(ctx context.Context, arg ListLevelsParams) ([]Level, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListLots(ctx context.Context, arg ListLotsParams) ([]Lot, error)
+	// Live lots among the given ids, to check they belong to a company.
+	ListLotsByIDs(ctx context.Context, ids []int32) ([]ListLotsByIDsRow, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// status: 'pending' | 'used' | 'expired'
 	ListPasswordResets(ctx context.Context, arg ListPasswordResetsParams) ([]PasswordReset, error)
@@ -458,15 +522,24 @@ type Querier interface {
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListVerificationStatuses(ctx context.Context, arg ListVerificationStatusesParams) ([]VerificationStatus, error)
+	LookupCountries(ctx context.Context) ([]LookupCountriesRow, error)
+	LookupDistricts(ctx context.Context, stateID int32) ([]LookupDistrictsRow, error)
+	// ==========================================
+	// LOOKUPS for the form's dropdowns: live, active rows, id and name only
+	// ==========================================
+	LookupStates(ctx context.Context) ([]LookupStatesRow, error)
 	MarkPasswordResetUsed(ctx context.Context, token string) error
 	// Newest live verification records across all eight check types.
 	RecentVerifications(ctx context.Context, arg RecentVerificationsParams) ([]RecentVerificationsRow, error)
+	// A new invite replaces the employee's older open ones: their links stop working.
+	ReplaceOpenCandidateInvites(ctx context.Context, employeeID int32) error
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreAddress(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreAddressType(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreAddressVerification(ctx context.Context, id int32) (int64, error)
+	RestoreClient(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
 	RestoreCompany(ctx context.Context, id int32) (int64, error)
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
@@ -515,6 +588,8 @@ type Querier interface {
 	SetAddressActive(ctx context.Context, arg SetAddressActiveParams) error
 	// Soft delete (false) / restore (true).
 	SetAddressTypeActive(ctx context.Context, arg SetAddressTypeActiveParams) error
+	SetClientActive(ctx context.Context, arg SetClientActiveParams) error
+	SetClientLastLogin(ctx context.Context, id int32) error
 	// Soft delete (false) / restore (true).
 	SetCompanyActive(ctx context.Context, arg SetCompanyActiveParams) error
 	// Soft delete (false) / restore (true).
@@ -527,6 +602,7 @@ type Querier interface {
 	SetDistrictActive(ctx context.Context, arg SetDistrictActiveParams) error
 	// Soft delete (false) / restore (true).
 	SetEmployeeActive(ctx context.Context, arg SetEmployeeActiveParams) error
+	SetEmployeeVerificationStatus(ctx context.Context, arg SetEmployeeVerificationStatusParams) error
 	// Soft delete (false) / restore (true).
 	SetLevelActive(ctx context.Context, arg SetLevelActiveParams) error
 	// Soft delete (false) / restore (true).
@@ -543,12 +619,16 @@ type Querier interface {
 	SetUserActive(ctx context.Context, arg SetUserActiveParams) error
 	// Soft delete (false) / restore (true).
 	SetVerificationStatusActive(ctx context.Context, arg SetVerificationStatusActiveParams) error
+	SubmitCandidateInvite(ctx context.Context, arg SubmitCandidateInviteParams) (CandidateInvite, error)
 	// Partial update: NULL params keep the existing value.
 	UpdateAddress(ctx context.Context, arg UpdateAddressParams) (Address, error)
 	// Partial update: NULL params keep the existing value.
 	UpdateAddressType(ctx context.Context, arg UpdateAddressTypeParams) (AddressType, error)
 	// Partial update: NULL params keep the existing value.
 	UpdateAddressVerification(ctx context.Context, arg UpdateAddressVerificationParams) (AddressVerification, error)
+	// Partial update: NULL params keep the existing value.
+	UpdateClient(ctx context.Context, arg UpdateClientParams) (UpdateClientRow, error)
+	UpdateClientPassword(ctx context.Context, arg UpdateClientPasswordParams) error
 	// Partial update: NULL params keep the existing value.
 	UpdateCompany(ctx context.Context, arg UpdateCompanyParams) (Company, error)
 	// Partial update: NULL params keep the existing value.
@@ -565,6 +645,8 @@ type Querier interface {
 	UpdateEducationVerification(ctx context.Context, arg UpdateEducationVerificationParams) (EducationVerification, error)
 	// Partial update: NULL params keep the existing value.
 	UpdateEmployee(ctx context.Context, arg UpdateEmployeeParams) (Employee, error)
+	// Personal details from the candidate form.
+	UpdateEmployeeProfile(ctx context.Context, arg UpdateEmployeeProfileParams) error
 	// Partial update: NULL params keep the existing value.
 	UpdateEmploymentVerification(ctx context.Context, arg UpdateEmploymentVerificationParams) (EmploymentVerification, error)
 	// Partial update: NULL params keep the existing value.
@@ -590,6 +672,7 @@ type Querier interface {
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
 	// Partial update: NULL params keep the existing value.
 	UpdateVerificationStatus(ctx context.Context, arg UpdateVerificationStatusParams) (VerificationStatus, error)
+	UpsertCandidateFormStep(ctx context.Context, arg UpsertCandidateFormStepParams) (CandidateFormStep, error)
 	// Live records of one check type per verification status, for an employee, company
 	// and/or lot (NULL skips a filter). Records of deleted employees are left out.
 	VerificationRecordCountsByStatus(ctx context.Context, arg VerificationRecordCountsByStatusParams) ([]VerificationRecordCountsByStatusRow, error)

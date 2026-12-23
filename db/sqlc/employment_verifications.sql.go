@@ -89,7 +89,7 @@ INSERT INTO employment_verifications (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, internal_notes, employment_type, methodology, country_id, company_id, company_name, employee_code, joining_date, last_date, designation, department, salary, supervisor_title, supervisor_name, supervisor_number, supervisor_email, hr_name, hr_number, hr_email, payment_reference_number, verification_date, insufficiency_raised_on, insufficiency_cleared_on, consent_form_file, payment_reference_proof_file, screenshots, proof_file, appointment_letter_file, payslips, resignation_letter_file, acceptance_letter_file
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, internal_notes, employment_type, methodology, country_id, company_id, company_name, employee_code, joining_date, last_date, designation, department, salary, supervisor_title, supervisor_name, supervisor_number, supervisor_email, hr_name, hr_number, hr_email, payment_reference_number, verification_date, insufficiency_raised_on, insufficiency_cleared_on, consent_form_file, payment_reference_proof_file, screenshots, proof_file, appointment_letter_file, payslips, resignation_letter_file, acceptance_letter_file, is_current
 `
 
 type CreateEmploymentVerificationParams struct {
@@ -150,6 +150,7 @@ func (q *Queries) CreateEmploymentVerification(ctx context.Context, arg CreateEm
 		&i.Payslips,
 		&i.ResignationLetterFile,
 		&i.AcceptanceLetterFile,
+		&i.IsCurrent,
 	)
 	return i, err
 }
@@ -182,7 +183,7 @@ func (q *Queries) ForceDeleteEmploymentVerification(ctx context.Context, id int3
 }
 
 const getEmploymentVerificationByID = `-- name: GetEmploymentVerificationByID :one
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, internal_notes, employment_type, methodology, country_id, company_id, company_name, employee_code, joining_date, last_date, designation, department, salary, supervisor_title, supervisor_name, supervisor_number, supervisor_email, hr_name, hr_number, hr_email, payment_reference_number, verification_date, insufficiency_raised_on, insufficiency_cleared_on, consent_form_file, payment_reference_proof_file, screenshots, proof_file, appointment_letter_file, payslips, resignation_letter_file, acceptance_letter_file
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, internal_notes, employment_type, methodology, country_id, company_id, company_name, employee_code, joining_date, last_date, designation, department, salary, supervisor_title, supervisor_name, supervisor_number, supervisor_email, hr_name, hr_number, hr_email, payment_reference_number, verification_date, insufficiency_raised_on, insufficiency_cleared_on, consent_form_file, payment_reference_proof_file, screenshots, proof_file, appointment_letter_file, payslips, resignation_letter_file, acceptance_letter_file, is_current
 FROM employment_verifications
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -230,6 +231,7 @@ func (q *Queries) GetEmploymentVerificationByID(ctx context.Context, id int32) (
 		&i.Payslips,
 		&i.ResignationLetterFile,
 		&i.AcceptanceLetterFile,
+		&i.IsCurrent,
 	)
 	return i, err
 }
@@ -270,7 +272,7 @@ func (q *Queries) GetEmploymentVerificationStats(ctx context.Context) (GetEmploy
 }
 
 const getEmploymentVerificationsByEmployee = `-- name: GetEmploymentVerificationsByEmployee :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, internal_notes, employment_type, methodology, country_id, company_id, company_name, employee_code, joining_date, last_date, designation, department, salary, supervisor_title, supervisor_name, supervisor_number, supervisor_email, hr_name, hr_number, hr_email, payment_reference_number, verification_date, insufficiency_raised_on, insufficiency_cleared_on, consent_form_file, payment_reference_proof_file, screenshots, proof_file, appointment_letter_file, payslips, resignation_letter_file, acceptance_letter_file
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, internal_notes, employment_type, methodology, country_id, company_id, company_name, employee_code, joining_date, last_date, designation, department, salary, supervisor_title, supervisor_name, supervisor_number, supervisor_email, hr_name, hr_number, hr_email, payment_reference_number, verification_date, insufficiency_raised_on, insufficiency_cleared_on, consent_form_file, payment_reference_proof_file, screenshots, proof_file, appointment_letter_file, payslips, resignation_letter_file, acceptance_letter_file, is_current
 FROM employment_verifications
 WHERE employee_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC
@@ -325,6 +327,7 @@ func (q *Queries) GetEmploymentVerificationsByEmployee(ctx context.Context, empl
 			&i.Payslips,
 			&i.ResignationLetterFile,
 			&i.AcceptanceLetterFile,
+			&i.IsCurrent,
 		); err != nil {
 			return nil, err
 		}
@@ -337,7 +340,7 @@ func (q *Queries) GetEmploymentVerificationsByEmployee(ctx context.Context, empl
 }
 
 const listEmploymentVerifications = `-- name: ListEmploymentVerifications :many
-SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, internal_notes, employment_type, methodology, country_id, company_id, company_name, employee_code, joining_date, last_date, designation, department, salary, supervisor_title, supervisor_name, supervisor_number, supervisor_email, hr_name, hr_number, hr_email, payment_reference_number, verification_date, insufficiency_raised_on, insufficiency_cleared_on, consent_form_file, payment_reference_proof_file, screenshots, proof_file, appointment_letter_file, payslips, resignation_letter_file, acceptance_letter_file
+SELECT id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, internal_notes, employment_type, methodology, country_id, company_id, company_name, employee_code, joining_date, last_date, designation, department, salary, supervisor_title, supervisor_name, supervisor_number, supervisor_email, hr_name, hr_number, hr_email, payment_reference_number, verification_date, insufficiency_raised_on, insufficiency_cleared_on, consent_form_file, payment_reference_proof_file, screenshots, proof_file, appointment_letter_file, payslips, resignation_letter_file, acceptance_letter_file, is_current
 FROM employment_verifications
 WHERE CASE $1::text
         WHEN 'only' THEN deleted_at IS NOT NULL
@@ -418,6 +421,7 @@ func (q *Queries) ListEmploymentVerifications(ctx context.Context, arg ListEmplo
 			&i.Payslips,
 			&i.ResignationLetterFile,
 			&i.AcceptanceLetterFile,
+			&i.IsCurrent,
 		); err != nil {
 			return nil, err
 		}
@@ -453,7 +457,7 @@ SET employee_id = COALESCE($1, employee_id),
     initiated_at = COALESCE($4, initiated_at),
     updated_at = NOW()
 WHERE id = $5 AND deleted_at IS NULL
-RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, internal_notes, employment_type, methodology, country_id, company_id, company_name, employee_code, joining_date, last_date, designation, department, salary, supervisor_title, supervisor_name, supervisor_number, supervisor_email, hr_name, hr_number, hr_email, payment_reference_number, verification_date, insufficiency_raised_on, insufficiency_cleared_on, consent_form_file, payment_reference_proof_file, screenshots, proof_file, appointment_letter_file, payslips, resignation_letter_file, acceptance_letter_file
+RETURNING id, employee_id, verification_status_id, client_review, initiated_at, created_at, updated_at, deleted_at, internal_notes, employment_type, methodology, country_id, company_id, company_name, employee_code, joining_date, last_date, designation, department, salary, supervisor_title, supervisor_name, supervisor_number, supervisor_email, hr_name, hr_number, hr_email, payment_reference_number, verification_date, insufficiency_raised_on, insufficiency_cleared_on, consent_form_file, payment_reference_proof_file, screenshots, proof_file, appointment_letter_file, payslips, resignation_letter_file, acceptance_letter_file, is_current
 `
 
 type UpdateEmploymentVerificationParams struct {
@@ -514,6 +518,7 @@ func (q *Queries) UpdateEmploymentVerification(ctx context.Context, arg UpdateEm
 		&i.Payslips,
 		&i.ResignationLetterFile,
 		&i.AcceptanceLetterFile,
+		&i.IsCurrent,
 	)
 	return i, err
 }

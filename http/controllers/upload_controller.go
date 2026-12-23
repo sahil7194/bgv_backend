@@ -49,23 +49,29 @@ type uploadResource struct {
 	ContentType string `json:"content_type"`
 }
 
-// Store POST /api/uploads — multipart form with one `file`.
-func (c *UploadController) Store(w http.ResponseWriter, r *http.Request) {
+// uploadError is why a file was not stored.
+type uploadError struct {
+	kind string // missing, too_big, bad_type, server
+	msg  string
+	err  error
+}
+
+// receive stores the multipart field "file" after checking its size and its
+// type from the file's bytes. The caller writes the response.
+func (c *UploadController) receive(w http.ResponseWriter, r *http.Request) (uploadResource, *uploadError) {
+	tooBig := &uploadError{kind: "too_big", msg: fmt.Sprintf("file must be at most %d MB", c.maxBytes>>20)}
 	r.Body = http.MaxBytesReader(w, r.Body, c.maxBytes+1<<20)
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			utils.ValidationError(w, map[string]string{"file": fmt.Sprintf("file must be at most %d MB", c.maxBytes>>20)})
-			return
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return uploadResource{}, tooBig
 		}
-		utils.ValidationError(w, map[string]string{"file": "send one file in the multipart field \"file\""})
-		return
+		return uploadResource{}, &uploadError{kind: "missing", msg: "send one file in the multipart field \"file\""}
 	}
 	defer file.Close()
 	if header.Size > c.maxBytes {
-		utils.ValidationError(w, map[string]string{"file": fmt.Sprintf("file must be at most %d MB", c.maxBytes>>20)})
-		return
+		return uploadResource{}, tooBig
 	}
 
 	// Trust the bytes, not the client's content type.
@@ -74,12 +80,10 @@ func (c *UploadController) Store(w http.ResponseWriter, r *http.Request) {
 	contentType := http.DetectContentType(head[:n])
 	ext, ok := uploadTypes[contentType]
 	if !ok {
-		utils.ValidationError(w, map[string]string{"file": "file must be a JPG, PNG, WebP, GIF or PDF"})
-		return
+		return uploadResource{}, &uploadError{kind: "bad_type", msg: "file must be a JPG, PNG, WebP, GIF or PDF"}
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		serverError(w, "upload seek", err)
-		return
+		return uploadResource{}, &uploadError{kind: "server", err: fmt.Errorf("upload seek: %w", err)}
 	}
 
 	base := strings.TrimSuffix(filepath.Base(header.Filename), filepath.Ext(header.Filename))
@@ -92,19 +96,16 @@ func (c *UploadController) Store(w http.ResponseWriter, r *http.Request) {
 	}
 	id := make([]byte, 12)
 	if _, err := rand.Read(id); err != nil {
-		serverError(w, "upload id", err)
-		return
+		return uploadResource{}, &uploadError{kind: "server", err: fmt.Errorf("upload id: %w", err)}
 	}
 	name := hex.EncodeToString(id) + "-" + base + ext
 
 	if err := os.MkdirAll(c.dir, 0o750); err != nil {
-		serverError(w, "upload dir", err)
-		return
+		return uploadResource{}, &uploadError{kind: "server", err: fmt.Errorf("upload dir: %w", err)}
 	}
 	dst, err := os.OpenFile(filepath.Join(c.dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
 	if err != nil {
-		serverError(w, "upload create", err)
-		return
+		return uploadResource{}, &uploadError{kind: "server", err: fmt.Errorf("upload create: %w", err)}
 	}
 	size, err := io.Copy(dst, file)
 	if closeErr := dst.Close(); err == nil {
@@ -112,17 +113,37 @@ func (c *UploadController) Store(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		os.Remove(filepath.Join(c.dir, name))
-		serverError(w, "upload write", err)
+		return uploadResource{}, &uploadError{kind: "server", err: fmt.Errorf("upload write: %w", err)}
+	}
+	return uploadResource{Path: "uploads/" + name, Name: base + ext, Size: size, ContentType: contentType}, nil
+}
+
+// remove deletes a stored file (when recording it failed).
+func (c *UploadController) remove(path string) {
+	os.Remove(filepath.Join(c.dir, strings.TrimPrefix(path, "uploads/")))
+}
+
+// Store POST /api/uploads — multipart form with one `file`.
+func (c *UploadController) Store(w http.ResponseWriter, r *http.Request) {
+	res, uerr := c.receive(w, r)
+	if uerr != nil {
+		if uerr.kind == "server" {
+			serverError(w, "upload", uerr.err)
+			return
+		}
+		utils.ValidationError(w, map[string]string{"file": uerr.msg})
 		return
 	}
-	utils.Success(w, http.StatusCreated, "file uploaded successfully", uploadResource{
-		Path: "uploads/" + name, Name: base + ext, Size: size, ContentType: contentType,
-	})
+	utils.Success(w, http.StatusCreated, "file uploaded successfully", res)
 }
 
 // Show GET /api/uploads/{name} — the file itself, for signed-in users.
 func (c *UploadController) Show(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	c.serve(w, r, r.PathValue("name"))
+}
+
+// serve writes a stored file, or a 404.
+func (c *UploadController) serve(w http.ResponseWriter, r *http.Request, name string) {
 	if !storedName.MatchString(name) {
 		utils.Error(w, http.StatusNotFound, "file not found")
 		return

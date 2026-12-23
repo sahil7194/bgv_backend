@@ -29,6 +29,7 @@ WHERE CASE sqlc.narg('trashed')::text
   AND (sqlc.narg('search')::text IS NULL
        OR name ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('company_id')::int IS NULL OR company_id = sqlc.narg('company_id'))
+  AND (sqlc.narg('lot_ids')::int[] IS NULL OR id = ANY (sqlc.narg('lot_ids')::int[]))
   AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'))
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
@@ -45,6 +46,7 @@ WHERE CASE sqlc.narg('trashed')::text
   AND (sqlc.narg('search')::text IS NULL
        OR name ILIKE '%' || sqlc.narg('search') || '%')
   AND (sqlc.narg('company_id')::int IS NULL OR company_id = sqlc.narg('company_id'))
+  AND (sqlc.narg('lot_ids')::int[] IS NULL OR id = ANY (sqlc.narg('lot_ids')::int[]))
   AND (sqlc.narg('is_active')::boolean IS NULL OR is_active = sqlc.narg('is_active'));
 
 -- name: UpdateLot :one
