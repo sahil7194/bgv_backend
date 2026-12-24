@@ -17,8 +17,9 @@ type AppConfig struct {
 	JWTSecret        string
 	JWTTTL           time.Duration
 	PasswordResetTTL time.Duration
-	// Browser origins allowed to call the API (CORS_ALLOWED_ORIGINS, comma-separated).
-	// In local env any http://localhost:<port> origin is allowed as well.
+	// Browser origins of the staff console (CORS_ALLOWED_ORIGINS, comma-separated):
+	// allowed on every route except the candidate form's and the client portal's.
+	// In local env any http://localhost:<port> origin is allowed everywhere as well.
 	CORSAllowedOrigins []string
 	// Key for values stored encrypted, such as PCC portal passwords (DATA_ENCRYPTION_KEY).
 	// Falls back to JWT_SECRET; set it separately so rotating JWT_SECRET doesn't lock those values.
@@ -28,8 +29,15 @@ type AppConfig struct {
 	// Largest upload in megabytes (UPLOAD_MAX_MB).
 	UploadMaxMB int
 	// Where the candidate form runs (FORM_BASE_URL); invite links are <FormBaseURL>/v/<token>.
-	// Its origin is allowed by CORS too.
 	FormBaseURL string
+	// Origins allowed on /api/public/invites/ only (FORM_CORS_ORIGINS, comma-separated;
+	// defaults to FORM_BASE_URL's origin).
+	FormCORSOrigins []string
+	// Where the client portal runs (CLIENT_PORTAL_URL).
+	ClientPortalURL string
+	// Origins allowed on /api/client/ only (CLIENT_CORS_ORIGINS, comma-separated;
+	// defaults to CLIENT_PORTAL_URL's origin).
+	ClientCORSOrigins []string
 	// How long an invite link works (INVITE_TTL_DAYS).
 	InviteTTL time.Duration
 }
@@ -49,9 +57,9 @@ func LoadApp() AppConfig {
 		FormBaseURL:        strings.TrimRight(getEnv("FORM_BASE_URL", "http://localhost:4200"), "/"),
 		InviteTTL:          time.Duration(getEnvInt("INVITE_TTL_DAYS", 14)) * 24 * time.Hour,
 	}
-	if u, err := url.Parse(cfg.FormBaseURL); err == nil && u.Scheme != "" && u.Host != "" {
-		cfg.CORSAllowedOrigins = append(cfg.CORSAllowedOrigins, u.Scheme+"://"+u.Host)
-	}
+	cfg.ClientPortalURL = strings.TrimRight(getEnv("CLIENT_PORTAL_URL", "http://localhost:4300"), "/")
+	cfg.FormCORSOrigins = originList("FORM_CORS_ORIGINS", cfg.FormBaseURL)
+	cfg.ClientCORSOrigins = originList("CLIENT_CORS_ORIGINS", cfg.ClientPortalURL)
 
 	if len(cfg.JWTSecret) < 32 {
 		log.Fatal("JWT_SECRET is required and must be at least 32 characters")
@@ -87,4 +95,17 @@ func getEnvInt(key string, fallback int) int {
 		log.Fatalf("%s must be a positive integer", key)
 	}
 	return n
+}
+
+// originList reads a comma-separated list of origins, or uses the origin of
+// fallbackURL when the variable is not set.
+func originList(key, fallbackURL string) []string {
+	if v := os.Getenv(key); v != "" {
+		return strings.Split(v, ",")
+	}
+	u, err := url.Parse(fallbackURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return nil
+	}
+	return []string{u.Scheme + "://" + u.Host}
 }

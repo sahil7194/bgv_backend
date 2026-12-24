@@ -180,5 +180,9 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 		mux.Handle(pattern, client(h))
 	}
 
-	return middleware.CORS(cfg.CORSAllowedOrigins, cfg.IsLocal())(mux)
+	// Each frontend may call only its own routes from the browser.
+	return middleware.CORS(cfg.CORSAllowedOrigins, []middleware.CORSRule{
+		{Prefix: "/api/public/invites/", Origins: cfg.FormCORSOrigins},
+		{Prefix: "/api/client/", Origins: cfg.ClientCORSOrigins},
+	}, cfg.IsLocal())(mux)
 }
