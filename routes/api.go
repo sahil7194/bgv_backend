@@ -127,7 +127,7 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	mux.Handle("GET /api/uploads/{name}", auth(http.HandlerFunc(uploads.Show)))
 
 	// Candidate form, console side: who can be invited, send links, read answers.
-	invites := controllers.NewCandidateInviteController(pool, q, cfg.FormBaseURL, cfg.InviteTTL)
+	invites := controllers.NewCandidateInviteController(pool, q, cfg.InviteForm.URL, cfg.InviteTTL)
 	mux.Handle("GET /api/candidate-invites", auth(http.HandlerFunc(invites.Index)))
 	mux.Handle("POST /api/candidate-invites/send", auth(http.HandlerFunc(invites.Send)))
 	mux.Handle("GET /api/employees/{id}/invite", auth(http.HandlerFunc(invites.EmployeeInvite)))
@@ -186,8 +186,8 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	}
 
 	// Each frontend may call only its own routes from the browser.
-	return middleware.CORS(cfg.CORSAllowedOrigins, []middleware.CORSRule{
-		{Prefix: "/api/public/invites/", Origins: cfg.FormCORSOrigins},
-		{Prefix: "/api/client/", Origins: cfg.ClientCORSOrigins},
+	return middleware.CORS(cfg.CRM.Origins, []middleware.CORSRule{
+		{Prefix: "/api/public/invites/", Origins: cfg.InviteForm.Origins},
+		{Prefix: "/api/client/", Origins: cfg.ClientDashboard.Origins},
 	}, cfg.IsLocal())(mux)
 }
