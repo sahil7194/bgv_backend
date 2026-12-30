@@ -1,7 +1,7 @@
 
 APP_NAME=backend_bgv
 
-.PHONY: build run dbMigrateBuild dbMigrate migrateUp migrateDown migrateStatus migrateForce dbSeed test test-integration clean up down status
+.PHONY: build run dbMigrateBuild dbMigrate migrateUp migrateDown migrateStatus migrateForce dbSeed dbSeedMaster test test-integration clean up down status
 
 build:
 	@mkdir -p bin
@@ -37,6 +37,11 @@ migrateForce: dbMigrateBuild
 # Safe to re-run.
 dbSeed:
 	@go run ./db/seeder
+
+# Master data only, no test users: safe on staging and production.
+#   DB_URL='<database url>' make dbSeedMaster
+dbSeedMaster:
+	@go run ./db/seeder -master-only
 
 # These are only arguments for dbMigrate. On their own (`make up`) they used to
 # do nothing silently; now they point at the right command.

@@ -25,6 +25,116 @@ func (q *Queries) AddClientLot(ctx context.Context, arg AddClientLotParams) erro
 	return err
 }
 
+const addLotClients = `-- name: AddLotClients :exec
+INSERT INTO client_lots (client_id, lot_id)
+SELECT unnest($1::int[]), $2::int
+ON CONFLICT DO NOTHING
+`
+
+type AddLotClientsParams struct {
+	ClientIds []int32 `json:"client_ids"`
+	LotID     int32   `json:"lot_id"`
+}
+
+func (q *Queries) AddLotClients(ctx context.Context, arg AddLotClientsParams) error {
+	_, err := q.db.Exec(ctx, addLotClients, arg.ClientIds, arg.LotID)
+	return err
+}
+
+const clientCountsByLot = `-- name: ClientCountsByLot :many
+SELECT l.id AS lot_id,
+       COUNT(c.id) AS clients,
+       COUNT(c.id) FILTER (WHERE c.is_active) AS active_clients
+FROM lots l
+LEFT JOIN client_lots cl ON cl.lot_id = l.id
+LEFT JOIN clients c ON c.id = cl.client_id AND c.deleted_at IS NULL AND c.company_id = l.company_id
+WHERE l.deleted_at IS NULL
+  AND l.company_id = $1
+  AND ($2::int[] IS NULL OR l.id = ANY ($2::int[]))
+GROUP BY l.id
+ORDER BY l.created_at DESC, l.id DESC
+`
+
+type ClientCountsByLotParams struct {
+	CompanyID int32   `json:"company_id"`
+	LotIds    []int32 `json:"lot_ids"`
+}
+
+type ClientCountsByLotRow struct {
+	LotID         int32 `json:"lot_id"`
+	Clients       int64 `json:"clients"`
+	ActiveClients int64 `json:"active_clients"`
+}
+
+// Live clients who can see each live lot of a company, 0 included, in the order
+// of ListLots. lot_ids (NULL skips it) narrows it to some of the lots.
+func (q *Queries) ClientCountsByLot(ctx context.Context, arg ClientCountsByLotParams) ([]ClientCountsByLotRow, error) {
+	rows, err := q.db.Query(ctx, clientCountsByLot, arg.CompanyID, arg.LotIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClientCountsByLotRow{}
+	for rows.Next() {
+		var i ClientCountsByLotRow
+		if err := rows.Scan(&i.LotID, &i.Clients, &i.ActiveClients); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const clientStats = `-- name: ClientStats :one
+SELECT COUNT(*) FILTER (WHERE deleted_at IS NULL) AS total,
+       COUNT(*) FILTER (WHERE deleted_at IS NULL AND is_active) AS active,
+       COUNT(*) FILTER (WHERE deleted_at IS NULL AND NOT is_active) AS inactive,
+       COUNT(*) FILTER (WHERE deleted_at IS NOT NULL) AS deleted,
+       COUNT(*) FILTER (WHERE deleted_at IS NULL AND last_login_at IS NULL) AS never_signed_in
+FROM clients
+WHERE ($1::text IS NULL
+       OR first_name ILIKE '%' || $1 || '%'
+       OR last_name ILIKE '%' || $1 || '%'
+       OR email ILIKE '%' || $1 || '%'
+       OR mobile ILIKE '%' || $1 || '%')
+  AND ($2::int IS NULL OR company_id = $2)
+  AND ($3::int IS NULL
+       OR id IN (SELECT cl.client_id FROM client_lots cl
+                 JOIN lots l ON l.id = cl.lot_id AND l.deleted_at IS NULL
+                 WHERE cl.lot_id = $3 AND l.company_id = clients.company_id))
+`
+
+type ClientStatsParams struct {
+	Search    pgtype.Text `json:"search"`
+	CompanyID pgtype.Int4 `json:"company_id"`
+	LotID     pgtype.Int4 `json:"lot_id"`
+}
+
+type ClientStatsRow struct {
+	Total         int64 `json:"total"`
+	Active        int64 `json:"active"`
+	Inactive      int64 `json:"inactive"`
+	Deleted       int64 `json:"deleted"`
+	NeverSignedIn int64 `json:"never_signed_in"`
+}
+
+// Clients per status for the same search, company_id and lot_id filters as ListClients.
+func (q *Queries) ClientStats(ctx context.Context, arg ClientStatsParams) (ClientStatsRow, error) {
+	row := q.db.QueryRow(ctx, clientStats, arg.Search, arg.CompanyID, arg.LotID)
+	var i ClientStatsRow
+	err := row.Scan(
+		&i.Total,
+		&i.Active,
+		&i.Inactive,
+		&i.Deleted,
+		&i.NeverSignedIn,
+	)
+	return i, err
+}
+
 const countClients = `-- name: CountClients :one
 SELECT COUNT(*)
 FROM clients
@@ -40,7 +150,9 @@ WHERE CASE $1::text
        OR mobile ILIKE '%' || $2 || '%')
   AND ($3::int IS NULL OR company_id = $3)
   AND ($4::int IS NULL
-       OR id IN (SELECT cl.client_id FROM client_lots cl WHERE cl.lot_id = $4))
+       OR id IN (SELECT cl.client_id FROM client_lots cl
+                 JOIN lots l ON l.id = cl.lot_id AND l.deleted_at IS NULL
+                 WHERE cl.lot_id = $4 AND l.company_id = clients.company_id))
   AND ($5::boolean IS NULL OR is_active = $5)
 `
 
@@ -320,7 +432,9 @@ WHERE CASE $1::text
        OR mobile ILIKE '%' || $2 || '%')
   AND ($3::int IS NULL OR company_id = $3)
   AND ($4::int IS NULL
-       OR id IN (SELECT cl.client_id FROM client_lots cl WHERE cl.lot_id = $4))
+       OR id IN (SELECT cl.client_id FROM client_lots cl
+                 JOIN lots l ON l.id = cl.lot_id AND l.deleted_at IS NULL
+                 WHERE cl.lot_id = $4 AND l.company_id = clients.company_id))
   AND ($5::boolean IS NULL OR is_active = $5)
 ORDER BY created_at DESC, id DESC
 LIMIT $7 OFFSET $6
@@ -392,6 +506,48 @@ func (q *Queries) ListClients(ctx context.Context, arg ListClientsParams) ([]Lis
 	return items, nil
 }
 
+const listLotClients = `-- name: ListLotClients :many
+SELECT c.id, c.first_name, c.last_name, c.is_active
+FROM client_lots cl
+JOIN lots l ON l.id = cl.lot_id
+JOIN clients c ON c.id = cl.client_id AND c.deleted_at IS NULL AND c.company_id = l.company_id
+WHERE cl.lot_id = $1
+ORDER BY c.first_name, c.last_name, c.id
+`
+
+type ListLotClientsRow struct {
+	ID        int32       `json:"id"`
+	FirstName string      `json:"first_name"`
+	LastName  pgtype.Text `json:"last_name"`
+	IsActive  bool        `json:"is_active"`
+}
+
+// The live clients who can see a lot.
+func (q *Queries) ListLotClients(ctx context.Context, lotID int32) ([]ListLotClientsRow, error) {
+	rows, err := q.db.Query(ctx, listLotClients, lotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLotClientsRow{}
+	for rows.Next() {
+		var i ListLotClientsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FirstName,
+			&i.LastName,
+			&i.IsActive,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLotsByIDs = `-- name: ListLotsByIDs :many
 SELECT id, company_id FROM lots WHERE id = ANY ($1::int[]) AND deleted_at IS NULL
 `
@@ -420,6 +576,78 @@ func (q *Queries) ListLotsByIDs(ctx context.Context, ids []int32) ([]ListLotsByI
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockClientsByIDs = `-- name: LockClientsByIDs :many
+SELECT id, company_id FROM clients
+WHERE id = ANY ($1::int[]) AND deleted_at IS NULL
+ORDER BY id
+FOR SHARE
+`
+
+type LockClientsByIDsRow struct {
+	ID        int32 `json:"id"`
+	CompanyID int32 `json:"company_id"`
+}
+
+// Live clients among the given ids; they can't be deleted or moved until the
+// transaction ends.
+func (q *Queries) LockClientsByIDs(ctx context.Context, ids []int32) ([]LockClientsByIDsRow, error) {
+	rows, err := q.db.Query(ctx, lockClientsByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockClientsByIDsRow{}
+	for rows.Next() {
+		var i LockClientsByIDsRow
+		if err := rows.Scan(&i.ID, &i.CompanyID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockLot = `-- name: LockLot :one
+SELECT id, company_id FROM lots WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE
+`
+
+type LockLotRow struct {
+	ID        int32 `json:"id"`
+	CompanyID int32 `json:"company_id"`
+}
+
+// Makes concurrent changes of one lot's access wait for each other.
+func (q *Queries) LockLot(ctx context.Context, id int32) (LockLotRow, error) {
+	row := q.db.QueryRow(ctx, lockLot, id)
+	var i LockLotRow
+	err := row.Scan(&i.ID, &i.CompanyID)
+	return i, err
+}
+
+const removeOtherLotClients = `-- name: RemoveOtherLotClients :exec
+DELETE FROM client_lots cl
+USING clients c
+WHERE c.id = cl.client_id
+  AND c.deleted_at IS NULL
+  AND cl.lot_id = $1
+  AND NOT (cl.client_id = ANY ($2::int[]))
+`
+
+type RemoveOtherLotClientsParams struct {
+	LotID     int32   `json:"lot_id"`
+	ClientIds []int32 `json:"client_ids"`
+}
+
+// Takes a lot away from every live client not in client_ids (which must not be
+// NULL). Deleted clients keep their lots, so a restore brings them back.
+func (q *Queries) RemoveOtherLotClients(ctx context.Context, arg RemoveOtherLotClientsParams) error {
+	_, err := q.db.Exec(ctx, removeOtherLotClients, arg.LotID, arg.ClientIds)
+	return err
 }
 
 const restoreClient = `-- name: RestoreClient :execrows
@@ -460,22 +688,24 @@ func (q *Queries) SetClientLastLogin(ctx context.Context, id int32) error {
 const updateClient = `-- name: UpdateClient :one
 UPDATE clients
 SET first_name = COALESCE($1, first_name),
-    last_name = COALESCE($2, last_name),
-    email = COALESCE($3, email),
-    mobile = COALESCE($4, mobile),
-    company_id = COALESCE($5, company_id),
+    last_name = CASE WHEN $2::boolean THEN NULL ELSE COALESCE($3, last_name) END,
+    email = COALESCE($4, email),
+    mobile = CASE WHEN $5::boolean THEN NULL ELSE COALESCE($6, mobile) END,
+    company_id = COALESCE($7, company_id),
     updated_at = NOW()
-WHERE id = $6 AND deleted_at IS NULL
+WHERE id = $8 AND deleted_at IS NULL
 RETURNING id, first_name, last_name, email, mobile, company_id, is_active, last_login_at, created_at, updated_at, deleted_at
 `
 
 type UpdateClientParams struct {
-	FirstName pgtype.Text `json:"first_name"`
-	LastName  pgtype.Text `json:"last_name"`
-	Email     pgtype.Text `json:"email"`
-	Mobile    pgtype.Text `json:"mobile"`
-	CompanyID pgtype.Int4 `json:"company_id"`
-	ID        int32       `json:"id"`
+	FirstName     pgtype.Text `json:"first_name"`
+	ClearLastName bool        `json:"clear_last_name"`
+	LastName      pgtype.Text `json:"last_name"`
+	Email         pgtype.Text `json:"email"`
+	ClearMobile   bool        `json:"clear_mobile"`
+	Mobile        pgtype.Text `json:"mobile"`
+	CompanyID     pgtype.Int4 `json:"company_id"`
+	ID            int32       `json:"id"`
 }
 
 type UpdateClientRow struct {
@@ -492,12 +722,14 @@ type UpdateClientRow struct {
 	DeletedAt   pgtype.Timestamp `json:"deleted_at"`
 }
 
-// Partial update: NULL params keep the existing value.
+// Partial update: NULL params keep the existing value; clear_* empties an optional one.
 func (q *Queries) UpdateClient(ctx context.Context, arg UpdateClientParams) (UpdateClientRow, error) {
 	row := q.db.QueryRow(ctx, updateClient,
 		arg.FirstName,
+		arg.ClearLastName,
 		arg.LastName,
 		arg.Email,
+		arg.ClearMobile,
 		arg.Mobile,
 		arg.CompanyID,
 		arg.ID,

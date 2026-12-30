@@ -10,6 +10,12 @@ import (
 
 type Querier interface {
 	AddClientLot(ctx context.Context, arg AddClientLotParams) error
+	AddLotClients(ctx context.Context, arg AddLotClientsParams) error
+	// Live clients who can see each live lot of a company, 0 included, in the order
+	// of ListLots. lot_ids (NULL skips it) narrows it to some of the lots.
+	ClientCountsByLot(ctx context.Context, arg ClientCountsByLotParams) ([]ClientCountsByLotRow, error)
+	// Clients per status for the same search, company_id and lot_id filters as ListClients.
+	ClientStats(ctx context.Context, arg ClientStatsParams) (ClientStatsRow, error)
 	// Total rows for the same filters as ListAddressTypes (for pagination metadata).
 	CountAddressTypes(ctx context.Context, arg CountAddressTypesParams) (int64, error)
 	// Total rows for the same filters as ListAddressVerifications (for pagination metadata).
@@ -493,6 +499,8 @@ type Querier interface {
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListLevels(ctx context.Context, arg ListLevelsParams) ([]Level, error)
+	// The live clients who can see a lot.
+	ListLotClients(ctx context.Context, lotID int32) ([]ListLotClientsRow, error)
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListLots(ctx context.Context, arg ListLotsParams) ([]Lot, error)
@@ -522,6 +530,11 @@ type Querier interface {
 	// Paginated list. All filters are optional (pass NULL to skip).
 	// trashed: NULL = live rows, 'only' = soft-deleted rows, 'with' = both.
 	ListVerificationStatuses(ctx context.Context, arg ListVerificationStatusesParams) ([]VerificationStatus, error)
+	// Live clients among the given ids; they can't be deleted or moved until the
+	// transaction ends.
+	LockClientsByIDs(ctx context.Context, ids []int32) ([]LockClientsByIDsRow, error)
+	// Makes concurrent changes of one lot's access wait for each other.
+	LockLot(ctx context.Context, id int32) (LockLotRow, error)
 	LookupCountries(ctx context.Context) ([]LookupCountriesRow, error)
 	LookupDistricts(ctx context.Context, stateID int32) ([]LookupDistrictsRow, error)
 	// ==========================================
@@ -531,6 +544,9 @@ type Querier interface {
 	MarkPasswordResetUsed(ctx context.Context, token string) error
 	// Newest live verification records across all eight check types.
 	RecentVerifications(ctx context.Context, arg RecentVerificationsParams) ([]RecentVerificationsRow, error)
+	// Takes a lot away from every live client not in client_ids (which must not be
+	// NULL). Deleted clients keep their lots, so a restore brings them back.
+	RemoveOtherLotClients(ctx context.Context, arg RemoveOtherLotClientsParams) error
 	// A new invite replaces the employee's older open ones: their links stop working.
 	ReplaceOpenCandidateInvites(ctx context.Context, employeeID int32) error
 	// Undo a soft delete. 0 rows: no soft-deleted row with this id.
@@ -626,7 +642,7 @@ type Querier interface {
 	UpdateAddressType(ctx context.Context, arg UpdateAddressTypeParams) (AddressType, error)
 	// Partial update: NULL params keep the existing value.
 	UpdateAddressVerification(ctx context.Context, arg UpdateAddressVerificationParams) (AddressVerification, error)
-	// Partial update: NULL params keep the existing value.
+	// Partial update: NULL params keep the existing value; clear_* empties an optional one.
 	UpdateClient(ctx context.Context, arg UpdateClientParams) (UpdateClientRow, error)
 	UpdateClientPassword(ctx context.Context, arg UpdateClientPasswordParams) error
 	// Partial update: NULL params keep the existing value.

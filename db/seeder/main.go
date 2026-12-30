@@ -1,6 +1,11 @@
 // Command seeder fills the master data and test users for local development.
 //
-//	make dbSeed
+//	make dbSeed              master data and test users (local development)
+//	make dbSeedMaster        master data only (staging, production)
+//
+// The -master-only flag (dbSeedMaster) skips the test users, so it is safe on a
+// deployed database: it adds the statuses the API needs, such as the employee
+// status "Created" that new employees start in and the invite list shows.
 //
 // Every table is seeded with create-or-update: a row that already exists (matched
 // by name, case-insensitively, under the same parent) is updated only if a seeded
@@ -17,6 +22,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"time"
@@ -53,6 +59,9 @@ var users = []seedUser{
 }
 
 func main() {
+	masterOnly := flag.Bool("master-only", false, "seed master data only, without the test users")
+	flag.Parse()
+
 	if err := godotenv.Load(); err != nil {
 		log.Println("no .env file loaded:", err)
 	}
@@ -71,6 +80,9 @@ func main() {
 		teamIDs, levelIDs, err := seedMasterData(ctx, tx)
 		if err != nil {
 			return fmt.Errorf("master data: %w", err)
+		}
+		if *masterOnly {
+			return nil
 		}
 		if err := seedUsers(ctx, db.New(tx), teamIDs, levelIDs); err != nil {
 			return fmt.Errorf("users: %w", err)

@@ -4,8 +4,12 @@ package controllers
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	db "backend_bgv/db/sqlc"
@@ -73,37 +77,87 @@ func (c *ClientController) respond(w http.ResponseWriter, r *http.Request, statu
 	utils.Success(w, status, msg, res)
 }
 
-// setClientLots replaces a client's lots. Every lot must be live and belong to
-// the client's company.
-func setClientLots(ctx context.Context, q *db.Queries, clientID, companyID int32, ids []requests.ID) error {
-	want := make([]int32, 0, len(ids))
-	for _, id := range ids {
-		want = append(want, id.Int32())
-	}
-	lots, err := q.ListLotsByIDs(ctx, want)
-	if err != nil {
-		return err
-	}
-	found := map[int32]bool{}
-	for _, l := range lots {
-		if l.CompanyID == companyID {
-			found[l.ID] = true
+// checkClient validates what needs the database, so a form gets every field error
+// at once: the email is free, the company is live and every lot is a live lot of
+// that company. selfID is the client being updated (0 on create).
+func checkClient(ctx context.Context, q *db.Queries, selfID, companyID int32, req *requests.ClientRequest) error {
+	errs := fieldErrors{}
+	if req.Email != nil {
+		other, err := q.GetClientByEmailForAuth(ctx, *req.Email)
+		switch {
+		case err == nil && other.ID != selfID:
+			errs["email"] = "email has already been taken"
+		case err != nil && !errors.Is(err, pgx.ErrNoRows):
+			return err
 		}
 	}
-	for _, id := range want {
-		if !found[id] {
-			return fieldErrors{"lot_ids": "every lot must exist and belong to the client's company"}
+	companyOK := true
+	if req.CompanyID != nil {
+		_, err := q.GetCompanyByID(ctx, companyID)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			companyOK = false
+			errs["company_id"] = "selected company_id does not exist"
+		case err != nil:
+			return err
 		}
 	}
+	if companyOK && req.LotIDs != nil {
+		want := idsToInt32(*req.LotIDs)
+		lots, err := q.ListLotsByIDs(ctx, want)
+		if err != nil {
+			return err
+		}
+		lotCompany := make(map[int32]int32, len(lots))
+		for _, l := range lots {
+			lotCompany[l.ID] = l.CompanyID
+		}
+		for _, id := range want {
+			if owner, ok := lotCompany[id]; !ok {
+				errs["lot_ids"] = fmt.Sprintf("lot %d does not exist", id)
+				break
+			} else if owner != companyID {
+				errs["lot_ids"] = fmt.Sprintf("lot %d does not belong to this company", id)
+				break
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return errs
+	}
+	return nil
+}
+
+// setClientLots replaces a client's lots, already validated by checkClient.
+func setClientLots(ctx context.Context, q *db.Queries, clientID int32, ids []requests.ID) error {
 	if err := q.DeleteClientLots(ctx, clientID); err != nil {
 		return err
 	}
-	for _, id := range want {
-		if err := q.AddClientLot(ctx, db.AddClientLotParams{ClientID: clientID, LotID: id}); err != nil {
+	for _, id := range ids {
+		if err := q.AddClientLot(ctx, db.AddClientLotParams{ClientID: clientID, LotID: id.Int32()}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// idsToInt32 never returns nil: a nil slice reaches Postgres as NULL.
+func idsToInt32(ids []requests.ID) []int32 {
+	out := make([]int32, len(ids))
+	for i, id := range ids {
+		out[i] = id.Int32()
+	}
+	return out
+}
+
+// writeClientSaveError is writeDBError, but an email taken by a request running
+// at the same time (past checkClient) is the same 422 checkClient gives.
+func writeClientSaveError(w http.ResponseWriter, op string, err error) {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "clients_email_key" {
+		err = fieldErrors{"email": "email has already been taken"}
+	}
+	writeDBError(w, op, err)
 }
 
 // Index GET /api/clients?search=&company_id=&lot_id=&is_active=&trashed=&page=&per_page=
@@ -144,6 +198,51 @@ func (c *ClientController) Index(w http.ResponseWriter, r *http.Request) {
 	utils.Paginated(w, "clients fetched successfully", items, lq.Meta(total))
 }
 
+type clientStats struct {
+	All           int64 `json:"all"`
+	Active        int64 `json:"active"`
+	Inactive      int64 `json:"inactive"`
+	Deleted       int64 `json:"deleted"`
+	NeverSignedIn int64 `json:"never_signed_in"`
+}
+
+// Stats GET /api/clients/stats?search=&company_id=&lot_id=
+// Clients per status tab, for the same filters as Index. "all" leaves deleted out.
+func (c *ClientController) Stats(w http.ResponseWriter, r *http.Request) {
+	lq := newListQuery(r)
+	p := db.ClientStatsParams{Search: lq.Text("search"), CompanyID: lq.Int4("company_id"), LotID: lq.Int4("lot_id")}
+	if lq.Invalid(w) {
+		return
+	}
+	s, err := c.q.ClientStats(r.Context(), p)
+	if err != nil {
+		serverError(w, "client stats", err)
+		return
+	}
+	utils.Success(w, http.StatusOK, "client stats fetched successfully", clientStats{
+		All: s.Total, Active: s.Active, Inactive: s.Inactive, Deleted: s.Deleted, NeverSignedIn: s.NeverSignedIn,
+	})
+}
+
+// LotStats GET /api/clients/stats/lots?company_id=&lot_ids=6,7,8
+// How many clients can see each lot of a company, lots with none included.
+func (c *ClientController) LotStats(w http.ResponseWriter, r *http.Request) {
+	lq := newListQuery(r)
+	company, lots := lq.Int4("company_id"), lq.Int32List("lot_ids")
+	if !company.Valid && lq.errs["company_id"] == "" {
+		lq.errs["company_id"] = "company_id is required"
+	}
+	if lq.Invalid(w) {
+		return
+	}
+	rows, err := c.q.ClientCountsByLot(r.Context(), db.ClientCountsByLotParams{CompanyID: company.Int32, LotIds: lots})
+	if err != nil {
+		serverError(w, "client lot stats", err)
+		return
+	}
+	utils.Success(w, http.StatusOK, "client access by lot fetched successfully", rows)
+}
+
 // Store POST /api/clients
 func (c *ClientController) Store(w http.ResponseWriter, r *http.Request) {
 	var req requests.ClientRequest
@@ -157,6 +256,9 @@ func (c *ClientController) Store(w http.ResponseWriter, r *http.Request) {
 	}
 	var client db.GetClientByIDRow
 	err = c.inTx(r.Context(), func(q *db.Queries) error {
+		if err := checkClient(r.Context(), q, 0, req.CompanyID.Int32(), &req); err != nil {
+			return err
+		}
 		row, err := q.CreateClient(r.Context(), db.CreateClientParams{
 			FirstName: *req.FirstName,
 			LastName:  optText(req.LastName),
@@ -176,12 +278,12 @@ func (c *ClientController) Store(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if req.LotIDs != nil {
-			return setClientLots(r.Context(), q, client.ID, client.CompanyID, *req.LotIDs)
+			return setClientLots(r.Context(), q, client.ID, *req.LotIDs)
 		}
 		return nil
 	})
 	if err != nil {
-		writeDBError(w, "create client", err)
+		writeClientSaveError(w, "create client", err)
 		return
 	}
 	c.respond(w, r, http.StatusCreated, "client created successfully", client)
@@ -201,8 +303,8 @@ func (c *ClientController) Show(w http.ResponseWriter, r *http.Request) {
 	c.respond(w, r, http.StatusOK, "client fetched successfully", row)
 }
 
-// Update PUT|PATCH /api/clients/{id} — omitted fields keep their value; the
-// password changes only when sent. Moving a client to another company without
+// Update PUT|PATCH /api/clients/{id} — omitted fields keep their value; a
+// null last_name or mobile is emptied; the password changes only when not empty. Moving a client to another company without
 // sending lot_ids removes their lots.
 func (c *ClientController) Update(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
@@ -227,6 +329,13 @@ func (c *ClientController) Update(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		companyID := before.CompanyID
+		if req.CompanyID != nil {
+			companyID = req.CompanyID.Int32()
+		}
+		if err := checkClient(r.Context(), q, id, companyID, &req); err != nil {
+			return err
+		}
 		row, err := q.UpdateClient(r.Context(), db.UpdateClientParams{
 			ID:        id,
 			FirstName: optText(req.FirstName),
@@ -234,6 +343,9 @@ func (c *ClientController) Update(w http.ResponseWriter, r *http.Request) {
 			Email:     optText(req.Email),
 			Mobile:    optText(req.MobileString()),
 			CompanyID: optInt4(req.CompanyID),
+
+			ClearLastName: req.ClearLastName,
+			ClearMobile:   req.ClearMobile,
 		})
 		if err != nil {
 			return err
@@ -252,14 +364,14 @@ func (c *ClientController) Update(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case req.LotIDs != nil:
-			return setClientLots(r.Context(), q, id, client.CompanyID, *req.LotIDs)
+			return setClientLots(r.Context(), q, id, *req.LotIDs)
 		case before.CompanyID != client.CompanyID:
 			return q.DeleteClientLots(r.Context(), id)
 		}
 		return nil
 	})
 	if err != nil {
-		writeDBError(w, "update client", err)
+		writeClientSaveError(w, "update client", err)
 		return
 	}
 	c.respond(w, r, http.StatusOK, "client updated successfully", client)

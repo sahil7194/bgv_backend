@@ -147,7 +147,12 @@ func Register(cfg config.AppConfig, pool *pgxpool.Pool) http.Handler {
 	mux.HandleFunc("POST "+pub+"/submit", form.Submit)
 
 	// Staff management of client portal logins.
-	resource(mux, auth, "/api/clients", controllers.NewClientController(pool, q))
+	clients := controllers.NewClientController(pool, q)
+	resource(mux, auth, "/api/clients", clients)
+	mux.Handle("GET /api/clients/stats", auth(http.HandlerFunc(clients.Stats)))
+	mux.Handle("GET /api/clients/stats/lots", auth(http.HandlerFunc(clients.LotStats)))
+	mux.Handle("GET /api/lots/{id}/clients", auth(http.HandlerFunc(clients.LotClients)))
+	mux.Handle("PUT /api/lots/{id}/clients", auth(http.HandlerFunc(clients.SetLotClients)))
 
 	// Client portal: /api/client/... Client tokens have their own issuer, so they
 	// are refused on staff routes and staff tokens are refused here. Every handler

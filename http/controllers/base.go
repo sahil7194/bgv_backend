@@ -103,6 +103,24 @@ func (q *listQuery) Int4(key string) pgtype.Int4 {
 	return pgtype.Int4{Int32: int32(n), Valid: true}
 }
 
+// Int32List reads a comma-separated list of ids ("6,7,8"); nil when missing.
+func (q *listQuery) Int32List(key string) []int32 {
+	v := q.values.Get(key)
+	if v == "" {
+		return nil
+	}
+	var out []int32
+	for _, part := range strings.Split(v, ",") {
+		n, err := strconv.ParseInt(strings.TrimSpace(part), 10, 32)
+		if err != nil || n <= 0 {
+			q.errs[key] = key + " must be a comma-separated list of positive integers"
+			return nil
+		}
+		out = append(out, int32(n))
+	}
+	return out
+}
+
 func (q *listQuery) Bool(key string) pgtype.Bool {
 	v := q.values.Get(key)
 	if v == "" {

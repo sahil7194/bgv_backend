@@ -677,7 +677,30 @@ curl -s -X PUT $BASE/api/clients/1 \
   -d '{"lot_ids":[6],"is_active":true}'
 ```
 
-Show, list, delete, restore and permanent delete work as for users.
+On update, a `null` or empty `last_name` or `mobile` is emptied, and an empty `password` keeps the current one. Every wrong field is reported at once with `422`; unlike other resources, that includes an email already in use (`"email": "email has already been taken"`). A lot that isn't the company's gives `"lot_ids": "lot 9 does not belong to this company"`.
+
+Show, list, delete, restore and permanent delete work as for users. A restored client has the lots they had; `409` if a live client now uses their email.
+
+Clients per status (`all`, `active`, `inactive`, `deleted`, `never_signed_in`), with the list's `search`, `company_id` and `lot_id` filters. `all` and `never_signed_in` leave deleted clients out.
+
+```bash
+curl -s "$BASE/api/clients/stats?company_id=5" -H "Authorization: Bearer $TOKEN"
+```
+
+How many clients can see each lot of a company: `[{"lot_id": 6, "clients": 3, "active_clients": 3}, ...]`, in the order of `GET /api/lots`, lots with none included. `company_id` is required. `lot_ids` is optional and narrows it to some lots; ids that aren't the company's are skipped.
+
+```bash
+curl -s "$BASE/api/clients/stats/lots?company_id=5&lot_ids=6,7,8" -H "Authorization: Bearer $TOKEN"
+```
+
+Who can see one lot: `{"lot_id": 6, "clients": [{"id": 12, "name": "Priya Menon", "is_active": true}]}`. `PUT` replaces the list, all or nothing, and returns the same data; the clients' other lots don't change, and `[]` takes the lot away from everyone. Wrong ids are `422`, keyed by position from 0 (`client_ids.1`). Deleted clients aren't listed or changed, so restoring one brings this lot back with them.
+
+```bash
+curl -s $BASE/api/lots/6/clients -H "Authorization: Bearer $TOKEN"
+curl -s -X PUT $BASE/api/lots/6/clients \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"client_ids":[12,15,18]}'
+```
 
 ## Client portal (`/api/client/...`)
 

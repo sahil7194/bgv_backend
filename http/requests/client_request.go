@@ -1,6 +1,10 @@
 package requests
 
-import "strings"
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+)
 
 const maxClientLots = 100
 
@@ -16,6 +20,28 @@ type ClientRequest struct {
 	CompanyID *ID         `json:"company_id"`
 	LotIDs    *[]ID       `json:"lot_ids"`
 	IsActive  *bool       `json:"is_active"`
+
+	// Set when the optional field was sent as null or "": an update empties it.
+	ClearLastName bool `json:"-"`
+	ClearMobile   bool `json:"-"`
+}
+
+// UnmarshalJSON also notes which optional fields were sent as null, which a nil
+// pointer alone can't tell from a field that was left out.
+func (r *ClientRequest) UnmarshalJSON(b []byte) error {
+	type plain ClientRequest
+	if err := json.Unmarshal(b, (*plain)(r)); err != nil {
+		return err
+	}
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(b, &sent); err != nil {
+		return err
+	}
+	_, lastName := sent["last_name"]
+	_, mobile := sent["mobile"]
+	r.ClearLastName = lastName && (r.LastName == nil || strings.TrimSpace(*r.LastName) == "")
+	r.ClearMobile = mobile && (r.Mobile == nil || strings.TrimSpace(string(*r.Mobile)) == "")
+	return nil
 }
 
 func (r *ClientRequest) Validate(partial bool) Errors {
@@ -72,4 +98,24 @@ func (r *ClientRequest) MobileString() *string {
 	}
 	s := string(*r.Mobile)
 	return &s
+}
+
+// LotClientsRequest is the body of PUT /api/lots/{id}/clients: every client who
+// can see the lot. An empty list is allowed; a missing one is not.
+type LotClientsRequest struct {
+	ClientIDs *[]ID `json:"client_ids"`
+}
+
+func (r *LotClientsRequest) Validate() Errors {
+	errs := Errors{}
+	if r.ClientIDs == nil {
+		errs.add("client_ids", "client_ids is required")
+		return errs
+	}
+	for i, c := range *r.ClientIDs {
+		if c <= 0 {
+			errs.add("client_ids."+strconv.Itoa(i), "client id must be a positive integer")
+		}
+	}
+	return errs
 }
