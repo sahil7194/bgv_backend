@@ -89,7 +89,8 @@ type api struct {
 	adminID int
 }
 
-// newAPI truncates every table, seeds an admin user and logs in through the API.
+// newAPI truncates every table, seeds an admin user and the initial employee
+// status ("Created", as db/seeder does) and logs in through the API.
 func newAPI(t *testing.T) *api {
 	t.Helper()
 	if testPool == nil {
@@ -115,6 +116,10 @@ func newAPI(t *testing.T) *api {
 		`INSERT INTO users (first_name, email, password) VALUES ('Admin', $1, $2) RETURNING id`,
 		adminEmail, hash).Scan(&adminID); err != nil {
 		t.Fatal("seed admin:", err)
+	}
+	if _, err := testPool.Exec(ctx,
+		`INSERT INTO verification_statuses (title, type, status_type) VALUES ('Created', 'pending', 'employee')`); err != nil {
+		t.Fatal("seed Created status:", err)
 	}
 
 	cfg := config.AppConfig{

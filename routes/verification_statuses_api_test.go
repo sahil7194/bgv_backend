@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"net/http"
 	"testing"
 )
@@ -8,6 +9,10 @@ import (
 func TestVerificationStatusesAPI(t *testing.T) {
 	a := newAPI(t)
 	const p = "/api/verification-statuses"
+	// Start from no statuses (newAPI seeds "Created"), so counts and ids below are exact.
+	if _, err := testPool.Exec(context.Background(), "TRUNCATE verification_statuses RESTART IDENTITY CASCADE"); err != nil {
+		t.Fatal(err)
+	}
 
 	t.Run("create with contract payload", func(t *testing.T) {
 		a.t = t

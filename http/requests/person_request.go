@@ -126,7 +126,8 @@ type EmployeeRequest struct {
 	CompanyID *ID `json:"company_id"`
 	LotID     *ID `json:"lot_id"`
 	// VerificationStatusID: the employee's overall status, a verification status
-	// with status_type "employee". Defaults to the initial one ("Created") on create.
+	// with status_type "employee". Ignored on create: every new employee starts in
+	// "Created" and stays there until they submit the invite form.
 	VerificationStatusID *ID `json:"verification_status_id"`
 }
 
