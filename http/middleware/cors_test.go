@@ -71,3 +71,37 @@ func TestCORSLocalhostInLocalEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestCORSMultipleOriginsPerApp(t *testing.T) {
+	h := CORS([]string{"https://crm.acme.com", "https://crm-acme.vercel.app"}, []CORSRule{
+		{Prefix: "/api/client/", Origins: []string{"https://portal.acme.com", "https://portal-acme.vercel.app"}},
+		{Prefix: "/api/public/invites/", Origins: []string{"https://form.acme.com", "https://form-acme.vercel.app"}},
+	}, false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+
+	cases := []struct {
+		origin, path string
+		allowed      bool
+	}{
+		{"https://crm.acme.com", "/api/employees", true},
+		{"https://crm-acme.vercel.app", "/api/employees", true},
+		{"https://CRM-acme.vercel.app", "/api/lots", true},
+		{"https://portal.acme.com", "/api/client/lots", true},
+		{"https://portal-acme.vercel.app", "/api/client/lots", true},
+		{"https://form.acme.com", "/api/public/invites/x", true},
+		{"https://form-acme.vercel.app", "/api/public/invites/x/steps", true},
+		{"https://portal-acme.vercel.app", "/api/employees", false},
+		{"https://form-acme.vercel.app", "/api/client/lots", false},
+		{"https://crm-acme.vercel.app", "/api/client/lots", false},
+	}
+	for _, c := range cases {
+		req := httptest.NewRequest(http.MethodOptions, c.path, nil)
+		req.Header.Set("Origin", c.origin)
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		got := rec.Header().Get("Access-Control-Allow-Origin") == c.origin
+		if got != c.allowed || rec.Code != http.StatusNoContent {
+			t.Errorf("preflight %s from %s: allowed=%v status=%d, want allowed=%v status=204", c.path, c.origin, got, rec.Code, c.allowed)
+		}
+	}
+}

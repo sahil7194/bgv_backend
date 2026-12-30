@@ -21,7 +21,10 @@ type CORSRule struct {
 //
 // When allowLocalhost is true (APP_ENV=local), any http://localhost:<port> or
 // http://127.0.0.1:<port> origin is allowed on every path as well.
-// Preflight (OPTIONS) requests from an allowed origin are answered here with 204.
+// Origins are matched case-insensitively and without a trailing slash.
+// Every preflight (OPTIONS with Access-Control-Request-Method) is answered here
+// with 204: with the allow headers when the origin is allowed, without them
+// otherwise, so the browser reports a clear CORS error instead of a 405.
 func CORS(defaultOrigins []string, rules []CORSRule, allowLocalhost bool) func(http.Handler) http.Handler {
 	type rule struct {
 		prefix  string
@@ -63,17 +66,23 @@ func CORS(defaultOrigins []string, rules []CORSRule, allowLocalhost bool) func(h
 				next.ServeHTTP(w, r)
 				return
 			}
-			_, ok := allowedFor(r.URL.Path)[origin]
+			preflight := r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != ""
+			_, ok := allowedFor(r.URL.Path)[normalizeOrigin(origin)]
 			if !ok && !(allowLocalhost && isLocalhost(origin)) {
+				if preflight {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
 				next.ServeHTTP(w, r)
 				return
 			}
 
 			h.Set("Access-Control-Allow-Origin", origin)
 
-			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+			if preflight {
+				h.Add("Vary", "Access-Control-Request-Headers")
 				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, Accept-Language, X-Requested-With")
 				h.Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -87,9 +96,13 @@ func CORS(defaultOrigins []string, rules []CORSRule, allowLocalhost bool) func(h
 func originSet(origins []string) map[string]struct{} {
 	set := make(map[string]struct{}, len(origins))
 	for _, o := range origins {
-		if o = strings.TrimRight(strings.TrimSpace(o), "/"); o != "" {
+		if o = normalizeOrigin(o); o != "" {
 			set[o] = struct{}{}
 		}
 	}
 	return set
+}
+
+func normalizeOrigin(o string) string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(o), "/"))
 }
