@@ -136,7 +136,7 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 	var e db.Employee
 	var created map[string]int
 	err := c.inTx(r.Context(), func(q *db.Queries) error {
-		status, err := employeeStatus(r.Context(), q, req.VerificationStatusID)
+		status, err := employeeStatus(r.Context(), q)
 		if err != nil {
 			return err
 		}
@@ -168,6 +168,10 @@ func (c *EmployeeController) Store(w http.ResponseWriter, r *http.Request) {
 		created, err = createLotChecks(r.Context(), q, e)
 		return err
 	})
+	if errors.Is(err, errNoInitialEmployeeStatus) {
+		serverError(w, "create employee", err)
+		return
+	}
 	if err != nil {
 		writeDBError(w, "create employee", err)
 		return
@@ -215,6 +219,9 @@ func (c *EmployeeController) Update(w http.ResponseWriter, r *http.Request) {
 	err := c.inTx(r.Context(), func(q *db.Queries) error {
 		if req.VerificationStatusID != nil {
 			if err := checkStatusType(r.Context(), q, req.VerificationStatusID.Int32(), statusTypeEmployee, "verification_status_id"); err != nil {
+				return err
+			}
+			if err := keepCreatedUntilSubmit(r.Context(), q, id, req.VerificationStatusID.Int32()); err != nil {
 				return err
 			}
 		}
@@ -287,24 +294,43 @@ func (c *EmployeeController) ForceDelete(w http.ResponseWriter, r *http.Request)
 	}
 }
 
-// employeeStatus is the status a new employee starts in: the requested one (which
-// must be an "employee" status), else the initial employee status ("Created").
-// It is NULL when no employee status has been set up yet.
-func employeeStatus(ctx context.Context, q *db.Queries, requested *requests.ID) (pgtype.Int4, error) {
-	if requested != nil {
-		if err := checkStatusType(ctx, q, requested.Int32(), statusTypeEmployee, "verification_status_id"); err != nil {
-			return pgtype.Int4{}, err
-		}
-		return pgtype.Int4{Int32: requested.Int32(), Valid: true}, nil
-	}
+// errNoInitialEmployeeStatus: the "Created" employee status is missing, so a
+// new employee can't be added (they would never reach the invite list).
+var errNoInitialEmployeeStatus = errors.New(`employee status "Created" is not set up: run make dbSeedMaster`)
+
+// employeeStatus is the status every new employee starts in, from any client
+// (console or client portal): the initial employee status, "Created". A
+// verification_status_id in the create body is ignored. The employee stays in
+// it, and in the candidate invite list, until they submit the invite form.
+func employeeStatus(ctx context.Context, q *db.Queries) (pgtype.Int4, error) {
 	id, err := q.GetInitialEmployeeStatus(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return pgtype.Int4{}, nil
+		return pgtype.Int4{}, errNoInitialEmployeeStatus
 	}
 	if err != nil {
 		return pgtype.Int4{}, err
 	}
 	return pgtype.Int4{Int32: id, Valid: true}, nil
+}
+
+// keepCreatedUntilSubmit refuses to move an employee out of "Created" by hand:
+// only submitting the invite form does that (it sets "Submitted").
+func keepCreatedUntilSubmit(ctx context.Context, q *db.Queries, employeeID, requested int32) error {
+	created, err := q.GetInitialEmployeeStatus(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	e, err := q.GetEmployeeByID(ctx, employeeID)
+	if err != nil {
+		return err
+	}
+	if e.VerificationStatusID.Valid && e.VerificationStatusID.Int32 == created && requested != created {
+		return fieldErrors{"verification_status_id": "the employee stays Created until they submit the invite form"}
+	}
+	return nil
 }
 
 // employeeName is a lookup used for nested {id, name} relations.
@@ -320,8 +346,8 @@ func employeeName(q *db.Queries) func(context.Context, int32) (string, error) {
 }
 
 // clientEmployeeDefaults fills a client's new employee before validation: their
-// own company when company_id is left out, no status of their choosing, and a
-// lot_id that must be one of their lots.
+// own company when company_id is left out, and a lot_id that must be one of
+// their lots. The status is always Created (see employeeStatus).
 func clientEmployeeDefaults(r *http.Request, req *requests.EmployeeRequest, validate func(bool) requests.Errors) map[string]string {
 	s := clientScope(r)
 	if s == nil {
